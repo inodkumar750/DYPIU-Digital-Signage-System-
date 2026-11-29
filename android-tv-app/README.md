@@ -29,8 +29,18 @@ old signage-only behaviour.
 - Remote keys: D-pad + OK navigate, BACK closes menus / leaves signage, YELLOW (or Y on a keyboard) opens the staff PIN,
   MENU or BACK x3 opens the setup screen.
 
-### Making it the default home on a Google TV
-`KioskHomeAlias` registers the app as a launcher. On the TV: Settings > Apps > "Set default home" if offered, otherwise
-over adb: `adb shell cmd package set-home-activity in.ac.dypiu.campuscast.tv/.KioskHomeAlias`.
-Keep adb access to the TV (and test on one TV first): to switch back, `adb shell cmd package set-home-activity <stock launcher>`.
-Updating from Settings needs "Install unknown apps" allowed for DYPIU OS once.
+### Starting at power-on, and the HOME key (Google TV)
+The app starts by itself at power-on / wake (auto-launch + overlay permission; checked on a Google TV R4G, Android 14):
+DYPIU OS home screen, then NEXORA signage after the boot countdown.
+
+It cannot take over the HOME key on Google TV: Google's launcher (`com.google.android.apps.tv.launcherx`) outranks any
+app, `cmd package set-home-activity` is accepted but ignored, and disabling that launcher makes HOME fall through to the
+setup wizard's recovery screen (disabling that component needs root). So HOME opens the Google TV home; open DYPIU OS
+from the app list, or just wait for the TV to restart it. Do not disable launcherx (re-enable with
+`adb shell pm enable com.google.android.apps.tv.launcherx`).
+
+Installing over adb on a developer-mode TV:
+`adb connect <ip>:5555`, `adb install -r NEXORA-TV.apk`, `adb shell appops set in.ac.dypiu.campuscast.tv SYSTEM_ALERT_WINDOW allow`,
+`adb shell am start -n in.ac.dypiu.campuscast.tv/.MainActivity`, then enter the server address on the setup screen
+(leave Screen ID empty to get a pairing code and adopt the TV in the CMS). Updating from Settings needs
+"Install unknown apps" allowed for DYPIU OS once.

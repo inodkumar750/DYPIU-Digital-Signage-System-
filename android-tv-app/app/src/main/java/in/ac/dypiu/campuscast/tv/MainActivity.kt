@@ -171,7 +171,8 @@ class MainActivity : AppCompatActivity() {
             val server = etServerUrl.text.toString().trim().trimEnd('/')
             val screenId = etScreenId.text.toString().trim()
             val deviceKey = etDeviceKey.text.toString().trim()
-            if (server.isEmpty() || screenId.isEmpty()) {
+            // With the DYPIU OS home screen the Screen ID is optional: an unpaired TV shows a pairing code to pair in the CMS
+            if (server.isEmpty() || (screenId.isEmpty() && !cbOsMode.isChecked)) {
                 android.widget.Toast.makeText(
                     this,
                     "Enter the server address (e.g. http://192.168.1.10:5000) and the Screen ID.",
@@ -377,6 +378,9 @@ class MainActivity : AppCompatActivity() {
         }
         lastBaseServerUrl = normalized
         val deviceKey = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_DEVICE_KEY, "") ?: ""
+        // OS mode honours the loader's viewport (1920 px wide); the signage-only player keeps its old layout
+        webView.settings.useWideViewPort = osMode
+        webView.settings.loadWithOverviewMode = osMode
         if (osMode) {
             // DYPIU OS: the local loader hosts the server's OS screen and the signage player (see assets/loader.html)
             currentLoadedUrl = LOADER_URL
