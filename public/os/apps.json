@@ -1,0 +1,90 @@
+[
+ {
+  "id": "youtube.leanback.v4",
+  "title": "YouTube"
+ },
+ {
+  "id": "netflix",
+  "title": "Netflix"
+ },
+ {
+  "id": "amazon",
+  "title": "Prime Video"
+ },
+ {
+  "id": "hotstar",
+  "title": "JioHotstar"
+ },
+ {
+  "id": "com.disney.disneyplus-prod",
+  "title": "Disney+"
+ },
+ {
+  "id": "youtube.leanback.kids.v4",
+  "title": "YouTube Kids"
+ },
+ {
+  "id": "com.webos.app.browser",
+  "title": "Web Browser"
+ },
+ {
+  "id": "com.webos.app.discovery",
+  "title": "LG Store"
+ },
+ {
+  "id": "com.webos.app.mediadiscovery",
+  "title": "Media Player"
+ },
+ {
+  "id": "com.webos.app.lgchannels",
+  "title": "LG Channels"
+ },
+ {
+  "id": "com.webos.app.livetv",
+  "title": "Live TV"
+ },
+ {
+  "id": "com.webos.app.hdmi1",
+  "title": "HDMI 1"
+ },
+ {
+  "id": "com.webos.app.hdmi2",
+  "title": "HDMI 2"
+ },
+ {
+  "id": "com.webos.app.hdmi3",
+  "title": "HDMI 3"
+ },
+ {
+  "id": "com.webos.app.hdmi4",
+  "title": "HDMI 4"
+ },
+ {
+  "id": "com.webos.app.homeconnect",
+  "title": "Home Dashboard"
+ },
+ {
+  "id": "com.palm.app.settings",
+  "title": "TV Settings"
+ },
+ {
+  "id": "com.webos.app.miracast",
+  "title": "Screen Share"
+ },
+ {
+  "id": "airplay",
+  "title": "AirPlay"
+ },
+ {
+  "id": "com.webos.app.igallery",
+  "title": "Photo Gallery"
+ },
+ {
+  "id": "com.palmdts.devmode",
+  "title": "Developer Mode"
+ },
+ {
+  "id": "org.webosbrew.hbchannel",
+  "title": "Homebrew Channel"
+ }
+]

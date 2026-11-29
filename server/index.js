@@ -49,16 +49,46 @@ app.use(
   })
 );
 
-// Serve Android TV APK directly for OTA updates & direct download
-app.get('/CampusCast-TV.apk', (req, res) => {
-  res.download(path.join(__dirname, '..', 'public', 'CampusCast-TV.apk'), 'CampusCast-TV.apk');
+// Serve Android TV APK & LG webOS IPK for direct download
+app.get('/NEXORA-TV.apk', (req, res) => {
+  const f = path.join(__dirname, '..', 'public', 'NEXORA-TV.apk');
+  res.download(f, 'NEXORA-TV.apk');
 });
+app.get('/NEXORA-TV.ipk', (req, res) => {
+  const f = path.join(__dirname, '..', 'public', 'NEXORA-TV.ipk');
+  res.download(f, 'NEXORA-TV.ipk');
+});
+app.get('/CampusCast-TV.apk', (req, res) => {
+  res.download(path.join(__dirname, '..', 'public', 'NEXORA-TV.apk'), 'NEXORA-TV.apk');
+});
+
+// Serve DYPIU OS (web launcher for Google TV / tvOS)
+// Files live in public/os/ — accessed at http://server:5000/os/
+app.use(
+  '/os',
+  express.static(path.join(__dirname, '..', 'public', 'os'), {
+    maxAge: '1h',
+    index: 'index.html',
+  })
+);
+// Also serve from /opt/dypiuos if deployed by GitHub Actions CI
+app.use(
+  '/os',
+  express.static('/opt/dypiuos', { maxAge: '1h', index: 'index.html' })
+);
+
+// Serve other public assets (logos, icons, tv-compat, etc.)
+app.use(
+  '/',
+  express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' })
+);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'healthy',
-    system: 'CampusCast Digital Signage Backend API',
+    system: 'NEXORA — DYPIU Digital Signage Backend',
+    dypiuos: 'http://10.100.0.39:5000/os/',
     timestamp: new Date().toISOString(),
   });
 });
