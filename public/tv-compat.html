@@ -208,6 +208,11 @@
         if (deviceKey) window.localStorage.setItem('nexora_device_key', deviceKey);
         else deviceKey = window.localStorage.getItem('nexora_device_key') || '';
       } catch (e) {}
+      // Old TV apps open /tv?kiosk=1 with no screen id: remember the id once paired so reloads keep working.
+      try {
+        if (screenId) window.localStorage.setItem('nexora_screen_id', screenId);
+        else screenId = window.localStorage.getItem('nexora_screen_id') || '';
+      } catch (e) {}
       var host = window.location.hostname || 'localhost';
       var port = window.location.port;
       // Served by the API itself (port 5000 / reverse proxy) -> same origin; dev server -> API on :5000.
@@ -487,10 +492,58 @@
         }));
       }
 
-      pollManifest();
-      sendHeartbeat();
-      setInterval(pollManifest, 10000);
-      setInterval(sendHeartbeat, 10000);
+      // ── Pairing for TVs that do not know their screen yet (adopt the code in CMS > Control Center) ──
+      var pairCode = '';
+      function pairRequest(method, path, cb) {
+        var x = new XMLHttpRequest();
+        x.open(method, apiBase + path, true);
+        x.timeout = 8000;
+        x.onreadystatechange = function () {
+          if (x.readyState !== 4) return;
+          var j = null;
+          try { j = JSON.parse(x.responseText); } catch (e) {}
+          cb(x.status >= 200 && x.status < 300 ? j : null);
+        };
+        x.send(method === 'POST' ? '' : null);
+      }
+      function pairTick() {
+        if (screenId) return;
+        if (!pairCode) {
+          pairRequest('POST', '/device/pair/start', function (j) {
+            if (j && j.success && j.code) {
+              pairCode = j.code;
+              showStatus('Pair this TV: ' + pairCode, 'On a computer open the NEXORA CMS > Control Center > New TVs found on the network, name this TV and click Adopt TV.');
+            } else {
+              showStatus('Waiting for NEXORA Server...', 'Cannot reach ' + apiBase + '. Retrying...');
+            }
+            setTimeout(pairTick, 3000);
+          });
+          return;
+        }
+        pairRequest('GET', '/device/pair/status/' + encodeURIComponent(pairCode), function (j) {
+          if (j && j.state === 'paired' && j.screenId) {
+            screenId = j.screenId;
+            deviceKey = j.deviceKey || '';
+            try {
+              window.localStorage.setItem('nexora_screen_id', screenId);
+              window.localStorage.setItem('nexora_device_key', deviceKey);
+            } catch (e) {}
+            window.location.reload();
+            return;
+          }
+          if (j && j.state === 'expired') pairCode = '';
+          setTimeout(pairTick, 3000);
+        });
+      }
+
+      if (!screenId) {
+        pairTick();
+      } else {
+        pollManifest();
+        sendHeartbeat();
+        setInterval(pollManifest, 10000);
+        setInterval(sendHeartbeat, 10000);
+      }
     })();
   </script>
 </body>
