@@ -5,7 +5,7 @@
 | Piece | Where it lives | How often it changes |
 |---|---|---|
 | **Loader app** `in.ac.dypiu.nexora.tv` (`webos-app/app`, ~10 KB) | Installed on each TV | Rarely. It only does what a local app must: system calls, pairing memory, the signage player. |
-| **DYPIU OS screen** (home, clock, tiles, boot video, staff menu) | GitHub `YashKrTripathi/DYPIUOS`, cloned to `/opt/dypiuos` on the server, served at `http://10.100.0.39:5000/os/` | Whenever you like. `git push` and every TV has it within about a minute of its next load. No reinstall. |
+| **DYPIU OS screen** (home, clock, tiles, boot video, staff menu) | GitHub `YashKrTripathi/DYPIUOS`, copied to `/opt/dypiuos` on the server by a GitHub Actions runner, served at `http://10.100.0.39:5000/os/` | Whenever you like. `git push` and every TV has it within about a minute of its next load. No reinstall. |
 | **Signage** (NEXORA) | Server, `/tv` | Already live. |
 | **Apps on the home screen, branding, PIN, timers** | CMS, `/api/v1/device/os-config` | Already live. |
 
@@ -15,10 +15,9 @@ If the server cannot be reached the TV shows a small "cannot reach the campus se
 ## One-time server setup
 
 1. Deploy this repo as usual (it now serves `/os` and has the update endpoint).
-2. On the Ubuntu server, once: `sudo bash deploy/setup-os.sh`
-   (clones DYPIUOS to `/opt/dypiuos`, pulls every minute, then restart the app container once).
-3. Check: `curl -I http://10.100.0.39:5000/os/` returns 200.
-   If the DYPIUOS repo is private, give the server a read-only deploy key first.
+2. On the Ubuntu server, once: `sudo bash setup-os-runner.sh <token>` (copy `deploy/setup-os-runner.sh` there with `scp`).
+   It installs a second GitHub Actions runner for the private DYPIUOS repo. The repo's `Deploy` workflow copies the files into `/opt/dypiuos` on every push.
+3. Run the `Deploy` workflow once in the DYPIUOS repo (Actions tab), then check `curl -I http://10.100.0.39:5000/os/` returns 200.
 
 ## Setting up another TV
 
