@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -84,12 +86,51 @@ class AutoLaunchService : Service() {
         }
         registerReceiver(screenReceiver, filter)
 
+        // Google TV does not let an app own the HOME key. Instead, notice when a home screen comes to the front
+        // (needs "usage access", granted once over adb) and bring DYPIU OS straight back.
+        lastEventTs = System.currentTimeMillis()
+        homePoller = Executors.newSingleThreadScheduledExecutor().apply {
+            scheduleWithFixedDelay({ checkHomeCapture() }, 3, 1, TimeUnit.SECONDS)
+        }
+
         // Poll server every 15s for remote Wake/Reconnect request from Dashboard Monitoring
         wakePoller = Executors.newSingleThreadScheduledExecutor().apply {
             scheduleWithFixedDelay({
                 checkRemoteWakeSignal()
             }, 10, 15, TimeUnit.SECONDS)
         }
+    }
+
+    private var homePoller: ScheduledExecutorService? = null
+    private var lastEventTs = 0L
+    private var lastForeground = ""
+
+    @Suppress("DEPRECATION")
+    private fun checkHomeCapture() {
+        try {
+            val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(MainActivity.KEY_CONFIGURED, false)) return
+            if (!prefs.getBoolean(MainActivity.KEY_OS_MODE, true)) return
+            if (!prefs.getBoolean(MainActivity.KEY_HOME_CAPTURE, true)) return
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+            val events = usm.queryEvents(lastEventTs + 1, System.currentTimeMillis())
+            val e = UsageEvents.Event()
+            var fg: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) { fg = e.packageName; lastEventTs = e.timeStamp }
+            }
+            if (fg == null || fg == lastForeground) return
+            lastForeground = fg
+            if (fg != packageName && isHomePackage(fg)) launchPlayer(this)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** True when [pkg] offers a HOME screen (Google TV's launcher, the stock launcher...), other than this app. */
+    private fun isHomePackage(pkg: String): Boolean {
+        val homes = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+        return homes.any { it.activityInfo?.packageName == pkg }
     }
 
     private fun checkRemoteWakeSignal() {
@@ -173,6 +214,8 @@ class AutoLaunchService : Service() {
     override fun onDestroy() {
         wakePoller?.shutdownNow()
         wakePoller = null
+        homePoller?.shutdownNow()
+        homePoller = null
         screenReceiver?.let {
             try {
                 unregisterReceiver(it)

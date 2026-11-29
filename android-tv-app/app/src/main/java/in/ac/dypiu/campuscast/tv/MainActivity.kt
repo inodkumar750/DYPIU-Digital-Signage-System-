@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_CONFIGURED = "is_configured"
         const val KEY_DEVICE_KEY = "device_key"
         const val KEY_OS_MODE = "os_mode"
+        const val KEY_HOME_CAPTURE = "home_capture"
         const val KEY_UPDATE_LOG = "update_log"
         // No hard-coded addresses: every TV is configured once on the setup screen.
         const val DEFAULT_SERVER_URL = ""
