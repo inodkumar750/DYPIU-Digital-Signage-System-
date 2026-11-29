@@ -31,10 +31,12 @@ services:
       CAMPUSCAST_REQUIRE_DEVICE_KEY: ${CAMPUSCAST_REQUIRE_DEVICE_KEY:-0}
       CAMPUSCAST_BOOTSTRAP_PASSWORD: ${CAMPUSCAST_BOOTSTRAP_PASSWORD:-}
       CAMPUSCAST_ALERT_WEBHOOK_URL: ${CAMPUSCAST_ALERT_WEBHOOK_URL:-}
+      DYPIUOS_DIR: /app/dypiuos
     ports:
       - "${APP_PORT:-5000}:5000"
     volumes:
       - uploads:/app/server/uploads
+      - ${DYPIUOS_HOST_DIR:-/opt/dypiuos}:/app/dypiuos:ro   # DYPIU OS screen (git clone, see deploy/setup-os.sh)
 
 volumes:
   dbdata:

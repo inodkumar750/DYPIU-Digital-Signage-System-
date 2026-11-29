@@ -21,3 +21,7 @@ android-tv-app/keystore/
 android-tv-app/.gradle/
 android-tv-app/build/
 android-tv-app/app/build/
+
+# DYPIU OS screen lives in its own repo (nested clone)
+/dypiuos/
+/webos-app/provision/*.ipk

@@ -134,6 +134,13 @@ const ipk = buildAr([
 
 fs.writeFileSync(OUT_IPK, ipk);
 
+// Publish the version to the update channel (server/ota-webos.json). "enabled" is kept as the admin left it.
+const OTA_META = path.join(__dirname, '..', 'server', 'ota-webos.json');
+let prevEnabled = true;
+try { prevEnabled = JSON.parse(fs.readFileSync(OTA_META, 'utf8')).enabled !== false; } catch (e) { /* first build */ }
+fs.writeFileSync(OTA_META, JSON.stringify({ version: APP_VERSION, enabled: prevEnabled, builtAt: new Date().toISOString() }, null, 2) + '\n');
+console.log(`🔄 Update channel: version ${APP_VERSION}, rollout ${prevEnabled ? 'enabled' : 'PAUSED'}`);
+
 const sizeMB = (ipk.length / 1024).toFixed(1);
 console.log('─'.repeat(44));
 console.log(`✅ IPK built: NEXORA-TV.ipk (${sizeMB} KB)`);

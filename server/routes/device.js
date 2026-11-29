@@ -59,6 +59,60 @@ router.get('/app-version', (req, res) => {
   });
 });
 
+/* ── DYPIU OS (webOS) update channel ──
+ * `npm run build:webos` rewrites server/ota-webos.json with the version of the IPK it just built.
+ * Set "enabled": false in that file to pause rollouts (TVs keep what they have). */
+const ipkPath = path.join(__dirname, '..', '..', 'public', 'NEXORA-TV.ipk');
+const webosMetaPath = path.join(__dirname, '..', 'ota-webos.json');
+let ipkHashCache = { mtimeMs: 0, sha256: '', size: 0 };
+
+function ipkInfo() {
+  try {
+    const st = fs.statSync(ipkPath);
+    if (st.mtimeMs !== ipkHashCache.mtimeMs) {
+      ipkHashCache = { mtimeMs: st.mtimeMs, size: st.size, sha256: crypto.createHash('sha256').update(fs.readFileSync(ipkPath)).digest('hex') };
+    }
+    return ipkHashCache;
+  } catch {
+    return { sha256: '', size: 0 };
+  }
+}
+
+function webosMeta() {
+  try {
+    const m = JSON.parse(fs.readFileSync(webosMetaPath, 'utf8'));
+    return { version: String(m.version || ''), enabled: m.enabled !== false };
+  } catch {
+    return { version: '', enabled: false };
+  }
+}
+
+const verParts = (v) => String(v || '').split('.').map((n) => parseInt(n, 10) || 0);
+function isNewer(a, b) {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
+
+router.get('/webos-update', (req, res) => {
+  const meta = webosMeta();
+  const ipk = ipkInfo();
+  const current = String(req.query.v || '').slice(0, 20);
+  const ready = meta.enabled && meta.version && ipk.sha256;
+  res.set('Cache-Control', 'no-cache');
+  res.json({
+    success: true,
+    enabled: meta.enabled,
+    version: meta.version,
+    updateAvailable: Boolean(ready && current && isNewer(meta.version, current)),
+    ipkUrl: ready ? `${publicBaseUrl(req)}/NEXORA-TV.ipk` : '',
+    sha256: ipk.sha256,
+    size: ipk.size,
+  });
+});
+
 /* ───────────────────────── Pairing (TV side) ───────────────────────── */
 
 const pairLimiter = rateLimitMiddleware({ windowMs: 60_000, max: 30 });

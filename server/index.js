@@ -94,6 +94,27 @@ app.get('/NEXORA-TV.apk', (req, res) => {
   if (!fs.existsSync(file)) return res.status(404).json({ success: false, error: 'APK not found on server.' });
   res.download(file, 'NEXORA-TV.apk');
 });
+
+// DYPIU OS screen for the TVs: a git clone of github.com/YashKrTripathi/DYPIUOS (see deploy/setup-os.sh).
+// `git pull` there goes live on the next TV load, with no Docker rebuild and no reinstall on the TVs.
+const osDir = process.env.DYPIUOS_DIR || path.join(__dirname, '..', 'dypiuos');
+app.use(
+  '/os',
+  (req, res, next) => {
+    if (!fs.existsSync(path.join(osDir, 'index.html'))) return res.status(503).type('text').send('DYPIU OS files are not installed on this server (run deploy/setup-os.sh).');
+    next();
+  },
+  express.static(osDir, {
+    index: 'index.html',
+    etag: true,
+    lastModified: true,
+    dotfiles: 'ignore',
+    setHeaders(res, file) {
+      res.set('Cache-Control', /\.(mp4|webm|png|jpg)$/i.test(file) ? 'public, max-age=3600' : 'no-cache'); // code revalidates every load, media is cached
+    },
+  })
+);
+
 app.use(express.static(publicDir, { index: false }));
 
 app.get('/api/health', async (req, res) => {
