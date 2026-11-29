@@ -9,6 +9,7 @@ export const DEFAULT_OS_CONFIG = {
   brand: { name: 'DYPIU OS', tagline: 'D. Y. Patil International University' },
   bootSeconds: 10, // home screen shows this long after power-on, then NEXORA signage starts
   idleSeconds: 120, // no key press for this long -> back to NEXORA signage
+  theme: 'navy', // home screen colours: navy | gold | light | green (a TV's staff menu can override it locally)
   staffPin: '2580', // opens the staff menu on the TV; change it from the CMS API
   apps: {
     webos: [
@@ -42,6 +43,7 @@ function clean(cfg) {
     })).filter((a) => a.id);
   return {
     brand: { name: text(cfg?.brand?.name, 40, d.brand.name), tagline: text(cfg?.brand?.tagline, 80, d.brand.tagline) },
+    theme: ['navy', 'gold', 'light', 'green'].includes(cfg?.theme) ? cfg.theme : d.theme,
     bootSeconds: num(cfg?.bootSeconds, 0, 120, d.bootSeconds),
     idleSeconds: num(cfg?.idleSeconds, 15, 3600, d.idleSeconds),
     staffPin: /^\d{4,8}$/.test(String(cfg?.staffPin ?? '')) ? String(cfg.staffPin) : d.staffPin,
@@ -73,6 +75,7 @@ export function publicOsConfig(cfg, platform) {
   const list = platform === 'android' ? cfg.apps.android : cfg.apps.webos;
   return {
     brand: cfg.brand,
+    theme: cfg.theme,
     bootSeconds: cfg.bootSeconds,
     idleSeconds: cfg.idleSeconds,
     apps: list.filter((a) => a.enabled).map(({ id, label, icon }) => ({ id, label, icon })),

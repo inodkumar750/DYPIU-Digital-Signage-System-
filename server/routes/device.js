@@ -143,6 +143,39 @@ router.get(
   })
 );
 
+/** Campus pictures for the DYPIU OS hero banner: what the live campaigns are showing, newest first (public signage content only). */
+let highlightsCache = { at: 0, rows: [] };
+router.get(
+  '/os-highlights',
+  asyncHandler(async (req, res) => {
+    if (Date.now() - highlightsCache.at > 60_000) {
+      const cols = 'ma.id, ma.title, ma.category, ma.description, ma.type, ma.file_url, ma.thumbnail_url';
+      const where = "(ma.type = 'Image' OR ma.thumbnail_url IS NOT NULL) AND COALESCE(ma.thumbnail_url, ma.file_url) IS NOT NULL";
+      let [rows] = await pool.query(
+        `SELECT DISTINCT ${cols}, ma.created_at FROM media_assets ma
+           JOIN playlist_items pi ON pi.media_id = ma.id
+           JOIN campaigns c ON c.playlist_id = pi.playlist_id
+          WHERE c.status = 'Active' AND ${where} ORDER BY ma.created_at DESC LIMIT 8`
+      );
+      if (rows.length === 0) [rows] = await pool.query(`SELECT ${cols}, ma.created_at FROM media_assets ma WHERE ${where} ORDER BY ma.created_at DESC LIMIT 8`);
+      highlightsCache = { at: Date.now(), rows };
+    }
+    const base = publicBaseUrl(req);
+    res.set('Cache-Control', 'no-cache');
+    res.json({
+      success: true,
+      items: highlightsCache.rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        category: r.category,
+        description: r.description ? String(r.description).slice(0, 160) : '',
+        type: r.type,
+        imageUrl: toDeviceUrl(r.thumbnail_url || r.file_url, base),
+      })),
+    });
+  })
+);
+
 const pinLimiter = rateLimitMiddleware({ windowMs: 60_000, max: 8 });
 /** Staff menu on the TV: the PIN is checked here so it never has to be stored on the device. */
 router.post(
