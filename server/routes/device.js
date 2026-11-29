@@ -15,6 +15,8 @@ import { pairingStatus, startPairing } from '../services/pairing.js';
 import { ackCommands, takePending } from '../services/commands.js';
 import { cleanIp } from '../utils/commands.js';
 import { getOsConfig, publicOsConfig } from '../services/osConfig.js';
+import { listLiveNotices } from '../services/notices.js';
+import { getUnisyncEvents } from '../services/unisyncEvents.js';
 import { getSettings, listCampaigns, listGroups, listMedia, listPlaylists, listScreens } from '../services/serializers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -173,6 +175,26 @@ router.get(
         imageUrl: toDeviceUrl(r.thumbnail_url || r.file_url, base),
       })),
     });
+  })
+);
+
+/** UniSync events (live, upcoming, past) for the home screen. */
+router.get(
+  '/os-events',
+  asyncHandler(async (req, res) => {
+    const { ok, events } = await getUnisyncEvents();
+    res.set('Cache-Control', 'no-cache');
+    res.json({ success: true, ok, events });
+  })
+);
+
+/** The tape: notices that are switched on and inside their time window. */
+router.get(
+  '/os-notifications',
+  asyncHandler(async (req, res) => {
+    const rows = await listLiveNotices();
+    res.set('Cache-Control', 'no-cache');
+    res.json({ success: true, items: rows.map((n) => ({ id: n.id, text: n.message, level: n.level })) });
   })
 );
 

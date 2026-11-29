@@ -10,6 +10,7 @@ export const ALL_ADMIN_MENUS: { id: PageRoute; label: string; description: strin
   { id: 'publishing', label: 'Publishing', description: 'Push sync jobs & retry queue' },
   { id: 'monitoring', label: 'Monitoring', description: 'Live screen health & heartbeats' },
   { id: 'control', label: 'Control Center', description: 'Command all screens on the network at once' },
+  { id: 'notifications', label: 'Notifications', description: 'Push the scrolling tape on the TV home screen' },
   { id: 'reports', label: 'Reports', description: 'Uptime, impressions & audit exports' },
   { id: 'users', label: 'User Management', description: 'Manage accounts, passwords & menus' },
   { id: 'settings', label: 'Settings', description: 'Platform defaults & TV bar config' },
@@ -17,13 +18,13 @@ export const ALL_ADMIN_MENUS: { id: PageRoute; label: string; description: strin
 
 export const DEFAULT_MENUS_BY_ROLE: Record<UserRole, PageRoute[]> = {
   'Super Administrator': ALL_ADMIN_MENUS.map((m) => m.id),
-  'IT Administrator': ['dashboard', 'screens', 'groups', 'publishing', 'monitoring', 'control', 'reports', 'settings'],
-  'Content Manager': ['dashboard', 'media', 'playlists', 'campaigns', 'publishing'],
+  'IT Administrator': ['dashboard', 'screens', 'groups', 'publishing', 'monitoring', 'control', 'notifications', 'reports', 'settings'],
+  'Content Manager': ['dashboard', 'media', 'playlists', 'campaigns', 'publishing', 'notifications'],
   'Monitoring User': ['dashboard', 'monitoring', 'reports'],
 };
 
 export function getEffectiveMenus(role: UserRole, allowedMenus?: PageRoute[]): PageRoute[] {
-  if (role === 'Super Administrator' && (!allowedMenus || allowedMenus.length === 0)) {
+  if (role === 'Super Administrator') {
     return DEFAULT_MENUS_BY_ROLE['Super Administrator'];
   }
   if (Array.isArray(allowedMenus) && allowedMenus.length > 0) {

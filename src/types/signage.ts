@@ -8,6 +8,7 @@ export type PageRoute =
   | 'publishing'
   | 'monitoring'
   | 'control'
+  | 'notifications'
   | 'reports'
   | 'users'
   | 'settings'

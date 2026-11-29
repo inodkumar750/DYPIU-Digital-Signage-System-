@@ -288,6 +288,40 @@ export async function deleteGroupApi(id: string): Promise<void> {
   await request(`/groups/${encodeURIComponent(id)}`, { method: 'DELETE', ...NOTIFY });
 }
 
+/* ───────────────────────── TV NOTIFICATIONS (tape on the DYPIU OS home screen) ───────────────────────── */
+
+export type NoticeLevel = 'info' | 'important' | 'urgent';
+
+export interface TvNotice {
+  id: string;
+  message: string;
+  level: NoticeLevel;
+  isActive: boolean;
+  /** ISO timestamps (UTC) or null for "no limit". */
+  startsAt: string | null;
+  endsAt: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type TvNoticeInput = Pick<TvNotice, 'message' | 'level' | 'isActive' | 'startsAt' | 'endsAt'>;
+
+export async function getNotices(): Promise<TvNotice[]> {
+  return (await request('/notices')).data || [];
+}
+
+export async function createNoticeApi(n: TvNoticeInput): Promise<void> {
+  await request('/notices', { method: 'POST', body: n });
+}
+
+export async function updateNoticeApi(id: string, n: TvNoticeInput): Promise<void> {
+  await request(`/notices/${encodeURIComponent(id)}`, { method: 'PUT', body: n });
+}
+
+export async function deleteNoticeApi(id: string): Promise<void> {
+  await request(`/notices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 /* ───────────────────────── PUBLISHING ───────────────────────── */
 
 export async function getPublishJobs(): Promise<PublishJob[]> {

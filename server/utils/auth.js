@@ -16,6 +16,7 @@ export const ALL_MENUS = [
   'publishing',
   'monitoring',
   'control',
+  'notifications',
   'reports',
   'users',
   'settings',
@@ -23,14 +24,16 @@ export const ALL_MENUS = [
 
 export const DEFAULT_MENUS_BY_ROLE = {
   'Super Administrator': ALL_MENUS,
-  'IT Administrator': ['dashboard', 'screens', 'groups', 'publishing', 'monitoring', 'control', 'reports', 'settings'],
-  'Content Manager': ['dashboard', 'media', 'playlists', 'campaigns', 'publishing'],
+  'IT Administrator': ['dashboard', 'screens', 'groups', 'publishing', 'monitoring', 'control', 'notifications', 'reports', 'settings'],
+  'Content Manager': ['dashboard', 'media', 'playlists', 'campaigns', 'publishing', 'notifications'],
   'Monitoring User': ['dashboard', 'monitoring', 'reports'],
 };
 
 export const MIN_PASSWORD_LENGTH = 8;
 
 export function parseAllowedMenus(rawMenus, role) {
+  // A Super Administrator always sees every menu, including ones added after the account was created.
+  if (role === 'Super Administrator') return ALL_MENUS;
   let menus = null;
   if (Array.isArray(rawMenus) && rawMenus.length > 0) {
     menus = rawMenus;

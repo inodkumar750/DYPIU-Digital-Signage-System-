@@ -32,6 +32,7 @@ services:
       CAMPUSCAST_BOOTSTRAP_PASSWORD: ${CAMPUSCAST_BOOTSTRAP_PASSWORD:-}
       CAMPUSCAST_ALERT_WEBHOOK_URL: ${CAMPUSCAST_ALERT_WEBHOOK_URL:-}
       DYPIUOS_DIR: /app/dypiuos
+      UNISYNC_URL: ${UNISYNC_URL-https://unisync.dypiu.ac.in}
     ports:
       - "${APP_PORT:-5000}:5000"
     volumes:

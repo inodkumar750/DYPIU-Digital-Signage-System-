@@ -55,6 +55,8 @@ export const config = {
   maxImageMb: intEnv('CAMPUSCAST_MAX_IMAGE_MB', 20),
   maxVideoMb: intEnv('CAMPUSCAST_MAX_VIDEO_MB', 100),
   alertWebhookUrl: (process.env.CAMPUSCAST_ALERT_WEBHOOK_URL || '').trim(),
+  // UniSync (college events portal). Set UNISYNC_URL to an empty string to hide events on the TV home screen.
+  unisyncUrl: (process.env.UNISYNC_URL ?? 'https://unisync.dypiu.ac.in').trim().replace(/\/+$/, ''),
   bootstrapPassword: process.env.CAMPUSCAST_BOOTSTRAP_PASSWORD || '',
   bootstrapAdminEmail: (process.env.CAMPUSCAST_ADMIN_EMAIL || 'admin@dypiu.ac.in').toLowerCase(),
 };

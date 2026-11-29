@@ -111,6 +111,23 @@ const MIGRATIONS = [
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  {
+    id: '007_tv_notices',
+    async up(conn) {
+      await conn.query(`CREATE TABLE IF NOT EXISTS \`tv_notices\` (
+        \`id\` VARCHAR(50) NOT NULL PRIMARY KEY,
+        \`message\` VARCHAR(500) NOT NULL,
+        \`level\` VARCHAR(12) NOT NULL DEFAULT 'info',
+        \`is_active\` TINYINT(1) NOT NULL DEFAULT 1,
+        \`starts_at\` DATETIME NULL,
+        \`ends_at\` DATETIME NULL,
+        \`created_by\` VARCHAR(255) NULL,
+        \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX \`idx_notice_active\` (\`is_active\`, \`starts_at\`, \`ends_at\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    },
+  },
 ];
 
 export async function runMigrations() {

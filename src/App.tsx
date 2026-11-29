@@ -75,6 +75,7 @@ import { PublishingPage } from './pages/PublishingPage';
 import { MonitoringPage } from './pages/MonitoringPage';
 import { ControlCenterPage } from './pages/ControlCenterPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { UserManagementPage } from './pages/UserManagementPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TvPlayerPage } from './pages/TvPlayerPage';
@@ -1005,6 +1006,8 @@ export default function App() {
               pushToast={pushToast}
             />
           )}
+
+          {activeRoute === 'notifications' && allowedMenus.includes('notifications') && <NotificationsPage pushToast={pushToast} />}
 
           {activeRoute === 'reports' && allowedMenus.includes('reports') && (
             <ReportsPage
