@@ -110,7 +110,7 @@ app.use(
     lastModified: true,
     dotfiles: 'ignore',
     setHeaders(res, file) {
-      res.set('Cache-Control', /\.(mp4|webm|png|jpg)$/i.test(file) ? 'public, max-age=3600' : 'no-cache'); // code revalidates every load, media is cached
+      res.set('Cache-Control', 'no-cache'); // always revalidate by ETag: a changed boot.mp4 or UI file reaches TVs at once, unchanged files cost a 304
     },
   })
 );
