@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DYPIU OS</title>
+  <link rel="stylesheet" href="os.css">
+</head>
+<body class="theme-navy">
+  <div id="home">
+    <header id="bar">
+      <div class="brand"><img src="logo.png" alt=""><span id="brandName">DYPIU OS</span></div>
+      <nav id="tabs"><div class="tab" data-tab="home">Home</div><div class="tab" data-tab="events">Events</div><div class="tab" data-tab="apps">Apps</div><div class="tab" data-tab="settings">Settings</div></nav>
+      <div class="right"><span class="dot" id="dot"></span><span id="clock">--:--</span></div>
+    </header>
+
+    <main id="tabHome" class="pane">
+      <section id="hero">
+        <div class="hbg" id="hbgA"></div>
+        <div class="hbg" id="hbgB"></div>
+        <div class="scrim"></div>
+        <div class="htext">
+          <div id="hKicker"></div>
+          <h1 id="hTitle">NEXORA</h1>
+          <p id="hDesc">Campus digital signage</p>
+          <div class="hbtns"><div class="btn primary" id="btnOpen"><i></i>Open NEXORA</div><div class="btn" id="btnApps">All apps</div></div>
+        </div>
+        <div id="hDots"></div>
+      </section>
+      <div class="rowlabel">Your apps</div>
+      <div class="row" id="rowApps"></div>
+      <div class="rowlabel" id="campusLabel">Campus events</div>
+      <div class="row" id="rowCampus"></div>
+    </main>
+
+    <main id="tabEvents" class="pane">
+      <div class="egrid" id="egrid"></div>
+    </main>
+
+    <main id="tabApps" class="pane">
+      <div class="grid" id="grid"></div>
+    </main>
+
+    <main id="tabSettings" class="pane">
+      <div id="settings"></div>
+    </main>
+
+    <div id="banner"></div>
+    <div id="toast"></div>
+
+    <div id="tape"><div id="tapeLabel">ON CAMPUS</div><div id="tapeView"><div id="tapeTrack"></div></div></div>
+  </div>
+
+  <div id="boot">
+    <video id="bootVideo" playsinline preload="auto"></video>
+    <div id="bootSplash"><img src="logo.png" alt=""><div>DYPIU OS</div></div>
+  </div>
+
+  <div id="overlay"><div class="card" id="card"></div></div>
+  <script src="os.js"></script>
+</body>
+</html>
