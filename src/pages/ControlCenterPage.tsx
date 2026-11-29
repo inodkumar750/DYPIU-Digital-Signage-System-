@@ -17,8 +17,11 @@ import {
   adoptPairingApi,
   CommandRecord,
   getCommandHistory,
+  getOsSettings,
   getPendingPairings,
+  OsSettings,
   PendingPairing,
+  saveOsSettings,
   RemoteCommand,
   sendCommandApi,
 } from '../api/signageApi';
@@ -63,6 +66,30 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
   const [history, setHistory] = useState<CommandRecord[]>([]);
   const [pending, setPending] = useState<PendingPairing[]>([]);
   const [adoptForm, setAdoptForm] = useState<Record<string, { name: string; building: string; floor: string }>>({});
+
+  // DYPIU OS settings shared by every TV (staff PIN and timings)
+  const [os, setOs] = useState<OsSettings | null>(null);
+  const [showPin, setShowPin] = useState(false);
+  const [osBusy, setOsBusy] = useState(false);
+  useEffect(() => {
+    getOsSettings().then(setOs).catch(() => {});
+  }, []);
+  const pinOk = !!os && /^\d{4,8}$/.test(os.staffPin);
+  const saveOs = async () => {
+    if (!os || !pinOk) {
+      pushToast('The staff PIN must be 4 to 8 digits.', 'error');
+      return;
+    }
+    setOsBusy(true);
+    try {
+      setOs(await saveOsSettings({ staffPin: os.staffPin, bootSeconds: os.bootSeconds, idleSeconds: os.idleSeconds }));
+      pushToast('Saved. The new PIN works on the TVs right away; timings reach each TV within about 10 minutes.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not save the DYPIU OS settings.', 'error');
+    } finally {
+      setOsBusy(false);
+    }
+  };
 
   const online = screens.filter((s) => s.connectionStatus === 'Online').length;
 
@@ -362,6 +389,74 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
           </div>
         </section>
       </div>
+
+      {/* DYPIU OS settings */}
+      <section className="bg-white border border-[#E8E2EE] rounded-xl p-4 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-[#290044]">DYPIU OS on the TVs</h2>
+          <p className="text-xs text-[#645573] mt-1">
+            The staff PIN opens the Settings tab and the staff menu on every TV. Change it here; nothing is stored on the TVs themselves.
+          </p>
+        </div>
+        {!os ? (
+          <div className="text-xs text-[#645573]">Loading…</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#645573]">Staff PIN (4–8 digits)</span>
+              <div className="flex gap-2">
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={os.staffPin}
+                  onChange={(e) => setOs({ ...os, staffPin: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                  className={`w-full px-3 py-2 text-sm font-mono bg-[#FAF8FC] border rounded-lg focus:outline-none focus:border-[#8A2A78] ${
+                    pinOk ? 'border-[#E8E2EE]' : 'border-red-300'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((v) => !v)}
+                  className="px-3 py-2 rounded-lg border border-[#E8E2EE] text-xs text-[#645573] hover:bg-[#FAF8FC]"
+                >
+                  {showPin ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#645573]">Home screen at power-on (seconds)</span>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={os.bootSeconds}
+                onChange={(e) => setOs({ ...os, bootSeconds: Number(e.target.value) })}
+                className="w-full px-3 py-2 text-sm bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#645573]">Back to signage after idle (seconds)</span>
+              <input
+                type="number"
+                min={15}
+                max={3600}
+                value={os.idleSeconds}
+                onChange={(e) => setOs({ ...os, idleSeconds: Number(e.target.value) })}
+                className="w-full px-3 py-2 text-sm bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={osBusy || !pinOk}
+              onClick={saveOs}
+              className="px-4 py-2.5 rounded-lg bg-[#500071] text-white text-sm font-semibold hover:bg-[#8A2A78] disabled:opacity-50"
+            >
+              Save
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* History */}
       <section className="bg-white border border-[#E8E2EE] rounded-xl p-4">

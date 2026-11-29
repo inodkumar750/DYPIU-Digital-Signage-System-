@@ -322,6 +322,25 @@ export async function deleteNoticeApi(id: string): Promise<void> {
   await request(`/notices/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+/* ───────────────────────── DYPIU OS (home screen on the TVs) ───────────────────────── */
+
+export interface OsSettings {
+  staffPin: string;
+  bootSeconds: number;
+  idleSeconds: number;
+}
+
+export async function getOsSettings(): Promise<OsSettings> {
+  const d = (await request('/control/os-config')).data || {};
+  return { staffPin: String(d.staffPin ?? ''), bootSeconds: Number(d.bootSeconds ?? 10), idleSeconds: Number(d.idleSeconds ?? 120) };
+}
+
+/** Only the fields given are changed; the server keeps the rest (apps, branding, theme). */
+export async function saveOsSettings(s: Partial<OsSettings>): Promise<OsSettings> {
+  const d = (await request('/control/os-config', { method: 'PUT', body: s })).data || {};
+  return { staffPin: String(d.staffPin ?? ''), bootSeconds: Number(d.bootSeconds ?? 10), idleSeconds: Number(d.idleSeconds ?? 120) };
+}
+
 /* ───────────────────────── PUBLISHING ───────────────────────── */
 
 export async function getPublishJobs(): Promise<PublishJob[]> {
