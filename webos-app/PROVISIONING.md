@@ -49,3 +49,21 @@ It plays on a cold start of the TV (not every time the home screen opens). Any k
 - While the home screen is up, signage is not running, so an "identify" or urgent message from the Control Center cannot pull the TV back to signage. The TV returns to signage after the idle time (default 2 minutes) anyway.
 - The screen files come from the server without a signature. Keep write access to the DYPIUOS repo and `/opt/dypiuos` tight.
 - The server address is baked into the loader. Staff can change it in the staff menu, but a TV that cannot reach the baked address cannot show the menu.
+
+## App icons and the app list
+
+An app installed from the developer-mode IPK is not allowed to list the TV's apps or read their icons (the TV denies `listApps`,
+`listLaunchPoints` and `file://` reads). So the original icons are collected once from a reference TV and shipped with the OS screen:
+
+```powershell
+node webos-app/provision/harvest-icons.cjs 10.40.24.70 ..\DYPIUOS C:\Users\<you>\.ssh\dypiu_tv1
+```
+
+This writes `icons/<app id>.png` and `apps.json` into the DYPIUOS repo. Commit and push that repo and every TV shows the real icons
+after its next refresh. To add an app, add its id to the `WANTED` list in the script and run it again. If an app is not installed on a
+TV, tapping it shows "<app> is not installed on this TV".
+
+## Settings tab
+
+On the TV: Home screen, then Settings (the staff PIN opens it). It checks for and installs updates of the app (the OS screen updates
+itself), switches dark/light mode and the dark theme, and turns the UniSync events and the notification tape on or off for that TV only.

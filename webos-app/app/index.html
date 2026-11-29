@@ -35,7 +35,7 @@
 
   <script>
     var DEFAULT_SERVER = '__NEXORA_SERVER__'; // replaced when the IPK is built
-    var LOADER_VERSION = '2.1';
+    var LOADER_VERSION = '2.2';
     var LS = window.localStorage;
     function $(id) { return document.getElementById(id); }
     function server() { return (LS.getItem('nexora_server') || DEFAULT_SERVER).replace(/\/+$/, ''); }
@@ -53,7 +53,12 @@
       b.onservicecallback = function (m) { var j = {}; try { j = JSON.parse(m); } catch (e) {} if (cb) cb(j); };
       b.call(uri, JSON.stringify(params || {}));
     }
-    function launchApp(id) { if (/^[A-Za-z0-9._-]+$/.test(String(id))) luna('luna://com.webos.applicationManager/launch', { id: id }); }
+    function launchApp(id, report) {
+      if (!/^[A-Za-z0-9._-]+$/.test(String(id))) return;
+      luna('luna://com.webos.applicationManager/launch', { id: id }, function (r) {
+        if (report) toOs({ event: 'launchResult', id: id, ok: !(r && r.returnValue === false), text: (r && r.errorText) || '' });
+      });
+    }
 
     // ── Talking to the hosted OS screen ──
     function toOs(m) { m.type = 'dypiu-os-loader'; try { $('os').contentWindow.postMessage(m, serverOrigin()); } catch (e) {} }
@@ -101,61 +106,6 @@
       }, 12000);
     }
 
-    // ── Installed apps and their own icons (the OS screen cannot read file:// itself, so the loader fetches them) ──
-    var appList = null, iconSent = {}, iconQueue = [], iconBusy = 0, iconStats = { ok: 0, fail: 0 };
-    function loadAppList(cb) {
-      if (appList) { cb(appList); return; }
-      luna('luna://com.webos.applicationManager/listApps', {}, function (r) {
-        appList = (r && r.apps) ? r.apps : [];
-        cb(appList);
-      });
-    }
-    function sendApps() {
-      loadAppList(function (list) {
-        var vis = list.filter(function (a) { return a.visible && a.id !== 'in.ac.dypiu.nexora.tv'; })
-          .map(function (a) { return { id: a.id, title: a.title }; });
-        toOs({ event: 'apps', apps: vis, total: list.length });
-      });
-    }
-    function pumpIcons() {
-      while (iconBusy < 4 && iconQueue.length) {
-        (function (a) {
-          iconBusy++;
-          var done = function (data) {
-            iconBusy--; iconStats[data ? 'ok' : 'fail']++;
-            toOs({ event: 'icon', id: a.id, data: data || '', stats: iconStats });
-            pumpIcons();
-          };
-          try {
-            var x = new XMLHttpRequest();
-            x.open('GET', 'file://' + a.folderPath + '/' + a.icon, true);
-            x.responseType = 'blob';
-            x.timeout = 5000;
-            x.onload = function () {
-              if (!x.response || x.response.size > 300000) { done(''); return; }
-              var fr = new FileReader();
-              fr.onload = function () { done(String(fr.result)); };
-              fr.onerror = function () { done(''); };
-              fr.readAsDataURL(x.response);
-            };
-            x.onerror = x.ontimeout = function () { done(''); };
-            x.send();
-          } catch (e) { done(''); }
-        })(iconQueue.shift());
-      }
-    }
-    function sendIcons(ids) {
-      loadAppList(function (list) {
-        var byId = {}; list.forEach(function (a) { byId[a.id] = a; });
-        (ids || []).slice(0, 80).forEach(function (id) {
-          var a = byId[id];
-          if (iconSent[id] || !a || !a.icon || !a.folderPath) { if (!iconSent[id]) { iconSent[id] = 1; toOs({ event: 'icon', id: id, data: '', stats: iconStats }); } return; }
-          iconSent[id] = 1; iconQueue.push(a);
-        });
-        pumpIcons();
-      });
-    }
-
     // ── Messages: hosted OS screen and signage page ──
     window.addEventListener('message', function (e) {
       var m = e.data; if (!m) return;
@@ -163,9 +113,9 @@
       if (m.type === 'dypiu-os' && m.cmd) {                 // commands from the OS screen
         if (m.cmd === 'os-ready') { osReady = true; clearTimeout(osTimer); clearTimeout(retryTimer); if (view === 'fallback') { setView('os'); } sendState(); }
         else if (m.cmd === 'getState') sendState();
-        else if (m.cmd === 'listApps') sendApps();
-        else if (m.cmd === 'icons') sendIcons(m.ids);
-        else if (m.cmd === 'launch') launchApp(m.id);
+        else if (m.cmd === 'launch') launchApp(m.id, true);
+        else if (m.cmd === 'checkUpdate') checkUpdate(true);
+        else if (m.cmd === 'installUpdate') { if (pendingUpdate) installUpdate(pendingUpdate); else checkUpdate(true, true); }
         else if (m.cmd === 'signage') showSignage();
         else if (m.cmd === 'repair') {
           LS.removeItem('nexora_screen'); LS.removeItem('nexora_key'); LS.setItem('dypiu_paired', '0'); paired = false; screenName = '';
@@ -204,31 +154,40 @@
       return false;
     }
     function updateLog(s) { try { LS.setItem('dypiu_update_log', new Date().toISOString() + ' ' + s); } catch (e) {} }
-    function checkUpdate() {
-      if (updating) return;
+    var pendingUpdate = null;
+    function upd(state, extra) { var m = { event: 'update', state: state, current: LOADER_VERSION + '.0', log: LS.getItem('dypiu_update_log') || '' }; if (extra) for (var k in extra) m[k] = extra[k]; toOs(m); }
+    // manual = from the OS screen's Settings (reports back; install only when asked), otherwise silent auto-update
+    function checkUpdate(manual, thenInstall) {
+      if (updating) { if (manual) upd('installing', { version: pendingUpdate && pendingUpdate.version }); return; }
+      if (manual) upd('checking');
       var x = new XMLHttpRequest();
-      x.open('GET', server() + '/api/v1/device/webos-update?v=' + encodeURIComponent(LOADER_VERSION + '.0'), true);
+      x.open('GET', server() + '/api/v1/device/webos-update?v=' + encodeURIComponent(LOADER_VERSION + '.0') + '&t=' + new Date().getTime(), true);
       x.timeout = 8000;
       x.onreadystatechange = function () {
-        if (x.readyState !== 4 || x.status !== 200) return;
-        var u; try { u = JSON.parse(x.responseText); } catch (e) { return; }
-        if (!u.updateAvailable || !u.ipkUrl || !verNewer(u.version, LOADER_VERSION + '.0')) return;
-        var key = 'dypiu_update_tries_' + u.version, tries = parseInt(LS.getItem(key), 10) || 0;
-        if (tries >= 3) { updateLog('skipped ' + u.version + ' (3 failed attempts)'); return; }
-        LS.setItem(key, String(tries + 1));
+        if (x.readyState !== 4) return;
+        if (x.status !== 200) { if (manual) upd('error', { text: x.status === 0 ? 'Server not reachable' : 'Server answered ' + x.status }); return; }
+        var u; try { u = JSON.parse(x.responseText); } catch (e) { if (manual) upd('error', { text: 'Bad answer from the server' }); return; }
+        if (!u.updateAvailable || !u.ipkUrl || !verNewer(u.version, LOADER_VERSION + '.0')) { pendingUpdate = null; if (manual) upd('uptodate', { version: u.version }); return; }
+        pendingUpdate = u;
+        if (manual && !thenInstall) { upd('available', { version: u.version }); return; }
+        if (!manual) {
+          var key = 'dypiu_update_tries_' + u.version, tries = parseInt(LS.getItem(key), 10) || 0;
+          if (tries >= 3) { updateLog('skipped ' + u.version + ' (3 failed attempts)'); return; }
+          LS.setItem(key, String(tries + 1));
+        }
         installUpdate(u);
       };
       x.send();
     }
     function installUpdate(u) {
-      updating = true; updateLog('installing ' + u.version);
+      updating = true; updateLog('installing ' + u.version); upd('installing', { version: u.version });
       var done = false;
-      var guard = setTimeout(function () { if (!done) { updating = false; updateLog('timed out ' + u.version); } }, 240000);
+      var guard = setTimeout(function () { if (!done) { updating = false; updateLog('timed out ' + u.version); upd('error', { text: 'The TV did not finish installing' }); } }, 240000);
       luna('luna://com.webos.appInstallService/dev/install', { id: 'in.ac.dypiu.nexora.tv', ipkUrl: u.ipkUrl, subscribe: true }, function (m) {
         if (done) return;
         var s = JSON.stringify(m);
-        if (m.returnValue === false || m.errorCode) { done = true; clearTimeout(guard); updating = false; updateLog('failed ' + u.version + ' ' + s.slice(0, 160)); return; }
-        if (/installed|"Success"/i.test(s)) { done = true; clearTimeout(guard); updateLog('installed ' + u.version); setTimeout(function () { location.reload(); }, 3000); }
+        if (m.returnValue === false || m.errorCode) { done = true; clearTimeout(guard); updating = false; updateLog('failed ' + u.version + ' ' + s.slice(0, 160)); upd('error', { text: String(m.errorText || 'Install failed').slice(0, 120) }); return; }
+        if (/installed|"Success"/i.test(s)) { done = true; clearTimeout(guard); updateLog('installed ' + u.version); upd('installed', { version: u.version }); setTimeout(function () { location.reload(); }, 3000); }
       });
     }
 
