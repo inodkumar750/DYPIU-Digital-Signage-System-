@@ -83,6 +83,12 @@ app.use(
   express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' })
 );
 
+// Serve built React frontend (admin dashboard)
+// Built with: npm run build  →  creates dist/ folder
+app.use(
+  express.static(path.join(__dirname, '..', 'dist'), { maxAge: '1h' })
+);
+
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({
@@ -113,12 +119,25 @@ async function ensureCampaignQrColumns() {
       await pool.query(
         'ALTER TABLE campaigns ADD COLUMN qr_url VARCHAR(500) DEFAULT NULL, ADD COLUMN qr_label VARCHAR(120) DEFAULT NULL'
       );
-      console.log('✅ Added optional qr_url & qr_label columns to campaigns table');
+      console.log('\u2705 Added optional qr_url & qr_label columns to campaigns table');
     }
   } catch (err) {
-    console.warn('⚠️ Could not verify campaigns QR columns:', err.message);
+    console.warn('\u26a0\ufe0f Could not verify campaigns QR columns:', err.message);
   }
 }
+
+// SPA catch-all — serves React index.html for all non-API routes
+// Enables React Router client-side navigation on college server
+app.get('*', (req, res) => {
+  const distPath = path.join(__dirname, '..', 'dist', 'index.html');
+  const pubPath  = path.join(__dirname, '..', 'public', 'index.html');
+  import('fs').then(fs => {
+    if (fs.existsSync(distPath)) return res.sendFile(distPath);
+    if (fs.existsSync(pubPath))  return res.sendFile(pubPath);
+    res.status(503).send('<h2>NEXORA</h2><p>Frontend not built. Run: <code>npm run build</code></p>');
+  });
+});
+
 
 // Start server
 app.listen(PORT, '0.0.0.0', async () => {
