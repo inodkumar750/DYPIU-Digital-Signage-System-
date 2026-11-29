@@ -26,7 +26,16 @@ export const DEFAULT_OS_CONFIG = {
       { id: 'hotstar', label: 'Hotstar', icon: 'film', enabled: false },
       { id: 'com.palm.app.settings', label: 'TV Settings', icon: 'gear', enabled: true },
     ],
-    android: [],
+    // Package names. The TV only shows the ones that are installed on it, so listing extras is harmless.
+    android: [
+      { id: 'com.google.android.youtube.tv', label: 'YouTube', icon: 'play', enabled: true },
+      { id: 'com.android.chrome', label: 'Chrome', icon: 'globe', enabled: true },
+      { id: 'com.netflix.ninja', label: 'Netflix', icon: 'film', enabled: true },
+      { id: 'com.amazon.amazonvideo.livingroom', label: 'Prime Video', icon: 'film', enabled: true },
+      { id: 'in.startv.hotstar', label: 'Hotstar', icon: 'film', enabled: true },
+      { id: 'com.android.vending', label: 'Play Store', icon: 'app', enabled: true },
+      { id: 'com.android.tv.settings', label: 'TV Settings', icon: 'gear', enabled: true },
+    ],
   },
 };
 

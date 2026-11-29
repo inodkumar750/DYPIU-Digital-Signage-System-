@@ -11,8 +11,8 @@ android {
         applicationId = "in.ac.dypiu.campuscast.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.1.0"
     }
 
     // Release signing comes from the environment (CI secrets or a local keystore.env); without it the build

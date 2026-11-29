@@ -235,6 +235,18 @@
                     android:textColor="#EEE3B0"
                     android:textSize="13sp" />
 
+                <CheckBox
+                    android:id="@+id/cbOsMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:buttonTint="#EEE3B0"
+                    android:checked="true"
+                    android:focusable="true"
+                    android:text="DYPIU OS home screen (apps, events, notices) - untick for signage only"
+                    android:textColor="#EEE3B0"
+                    android:textSize="13sp" />
+
                 <TextView
                     android:id="@+id/tvAutoBootStatus"
                     android:layout_width="wrap_content"

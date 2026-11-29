@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Starts Chromium full-screen on the DYPIU OS page. Run by cage (see dypiu-kiosk.service); settings: /etc/dypiu-kiosk.env
+set -u
+[ -f /etc/dypiu-kiosk.env ] && . /etc/dypiu-kiosk.env
+SERVER_URL="${SERVER_URL%/}"
+CHROMIUM="${CHROMIUM:-$(command -v chromium || command -v chromium-browser)}"
+
+URL="$SERVER_URL/os/pi.html"
+Q=""
+[ -n "${SCREEN_ID:-}" ] && Q="screen=$SCREEN_ID"
+[ -n "${DEVICE_KEY:-}" ] && Q="${Q:+$Q&}key=$DEVICE_KEY"
+[ -n "$Q" ] && URL="$URL?$Q"
+
+# Wait (up to 2 minutes) for the network and the server so a cold boot does not stop on an error page
+for i in $(seq 1 60); do
+  curl -fsS -m 3 -o /dev/null "$SERVER_URL/os/pi.html" && break
+  sleep 2
+done
+
+PROFILE="$HOME/.config/dypiu-kiosk"
+mkdir -p "$PROFILE"
+# A power cut can leave Chromium thinking it crashed: clear that so no "restore pages" bubble appears
+sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' "$PROFILE/Default/Preferences" 2>/dev/null || true
+
+# shellcheck disable=SC2086
+exec "$CHROMIUM" \
+  --user-data-dir="$PROFILE" \
+  --kiosk --start-fullscreen \
+  --ozone-platform=wayland --enable-features=UseOzonePlatform \
+  --noerrdialogs --disable-infobars --disable-session-crashed-bubble --hide-crash-restore-bubble \
+  --no-first-run --disable-translate --disable-features=Translate,TranslateUI \
+  --autoplay-policy=no-user-gesture-required \
+  --check-for-update-interval=31536000 \
+  --overscroll-history-navigation=0 --disable-pinch \
+  ${EXTRA_FLAGS:-} \
+  "$URL"

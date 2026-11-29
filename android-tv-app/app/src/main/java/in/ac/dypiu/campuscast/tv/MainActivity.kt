@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -34,6 +35,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -60,11 +62,15 @@ class MainActivity : AppCompatActivity() {
     private var hasLoadError = false
     private var otaInProgress = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val bridge = OsBridge(this)
+    private var osMode = true
+    private lateinit var cbOsMode: CheckBox
+    private var pendingApk: File? = null
 
     private val otaPeriodicRunnable = object : Runnable {
         override fun run() {
             if (lastBaseServerUrl.isNotEmpty()) {
-                checkForOtaUpdate(lastBaseServerUrl)
+                checkAppUpdate(manual = false, thenInstall = true)
             }
             handler.postDelayed(this, 30 * 60 * 1000L)
         }
@@ -84,9 +90,16 @@ class MainActivity : AppCompatActivity() {
         const val KEY_AUTO_BOOT = "auto_boot"
         const val KEY_CONFIGURED = "is_configured"
         const val KEY_DEVICE_KEY = "device_key"
+        const val KEY_OS_MODE = "os_mode"
+        const val KEY_UPDATE_LOG = "update_log"
         // No hard-coded addresses: every TV is configured once on the setup screen.
         const val DEFAULT_SERVER_URL = ""
         const val DEFAULT_SCREEN_ID = ""
+        const val LOADER_URL = "file:///android_asset/loader.html"
+        private val ICON_PATH = Regex("^/os/icons/([A-Za-z0-9._]+)\\.png$")
+
+        fun withScheme(url: String): String =
+            if (url.isEmpty() || url.startsWith("http://") || url.startsWith("https://")) url else "http://$url"
 
         /**
          * API origin for a configured server URL. The CMS dev server (port 3000) maps to the API on port 5000;
@@ -115,6 +128,7 @@ class MainActivity : AppCompatActivity() {
         etServerUrl = findViewById(R.id.etServerUrl)
         etScreenId = findViewById(R.id.etScreenId)
         cbAutoBoot = findViewById(R.id.cbAutoBoot)
+        cbOsMode = findViewById(R.id.cbOsMode)
         tvAutoBootStatus = findViewById(R.id.tvAutoBootStatus)
 
         val etDeviceKey: EditText = findViewById(R.id.etDeviceKey)
@@ -141,6 +155,8 @@ class MainActivity : AppCompatActivity() {
         etScreenId.setText(savedScreen)
         etDeviceKey.setText(prefs.getString(KEY_DEVICE_KEY, "") ?: "")
         cbAutoBoot.isChecked = autoBoot
+        osMode = prefs.getBoolean(KEY_OS_MODE, true)
+        cbOsMode.isChecked = osMode
         updateAutoBootStatusLabel()
 
         btnOverlayPermission.setOnClickListener {
@@ -169,8 +185,10 @@ class MainActivity : AppCompatActivity() {
                 .putString(KEY_SCREEN_ID, screenId)
                 .putString(KEY_DEVICE_KEY, deviceKey)
                 .putBoolean(KEY_AUTO_BOOT, cbAutoBoot.isChecked)
+                .putBoolean(KEY_OS_MODE, cbOsMode.isChecked)
                 .putBoolean(KEY_CONFIGURED, true)
                 .apply()
+            osMode = cbOsMode.isChecked
 
             if (cbAutoBoot.isChecked) {
                 AutoLaunchService.start(this)
@@ -310,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         settings.textZoom = 100
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        webView.addJavascriptInterface(bridge, "DypiuAndroid")
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun getDefaultVideoPoster(): Bitmap {
@@ -317,8 +336,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            // The OS screen asks for icons/<package>.png: answer with the app's real icon from this device.
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val path = request?.url?.path ?: return null
+                val m = ICON_PATH.matchEntire(path) ?: return null
+                val png = bridge.iconPng(m.groupValues[1]) ?: return null
+                return WebResourceResponse("image/png", null, 200, "OK", mapOf("Cache-Control" to "no-cache"), ByteArrayInputStream(png))
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (url == LOADER_URL) {            // only the local loader page (top frame) gets the bridge token
+                    view?.evaluateJavascript("window.DypiuNative&&DypiuNative.setToken('${bridge.token}')", null)
+                }
                 if (!hasLoadError) {
                     errorOverlay.visibility = View.GONE
                     handler.removeCallbacks(retryRunnable)
@@ -347,12 +377,17 @@ class MainActivity : AppCompatActivity() {
         }
         lastBaseServerUrl = normalized
         val deviceKey = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_DEVICE_KEY, "") ?: ""
-        val uri = Uri.parse(normalized).buildUpon()
-            .appendQueryParameter("tv", screenId)
-            .appendQueryParameter("kiosk", "1")
-            .apply { if (deviceKey.isNotEmpty()) appendQueryParameter("key", deviceKey) }
-            .build()
-        currentLoadedUrl = uri.toString()
+        if (osMode) {
+            // DYPIU OS: the local loader hosts the server's OS screen and the signage player (see assets/loader.html)
+            currentLoadedUrl = LOADER_URL
+        } else {
+            val uri = Uri.parse(normalized).buildUpon()
+                .appendQueryParameter("tv", screenId)
+                .appendQueryParameter("kiosk", "1")
+                .apply { if (deviceKey.isNotEmpty()) appendQueryParameter("key", deviceKey) }
+                .build()
+            currentLoadedUrl = uri.toString()
+        }
         hasLoadError = false
         errorOverlay.visibility = View.GONE
         webView.loadUrl(currentLoadedUrl)
@@ -375,76 +410,159 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun checkForOtaUpdate(serverBaseUrl: String) {
-        if (otaInProgress) return
+    fun installedVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
+        }
+    }
+
+    /** Sends an event to the local loader page (and on to the DYPIU OS screen). */
+    fun emit(o: JSONObject) {
+        val js = "window.DypiuNative&&DypiuNative.emit(" + o.toString().replace(" ", "").replace(" ", "") + ")"
+        runOnUiThread { try { webView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+    }
+
+    private fun emitUpdate(state: String, version: String? = null, text: String? = null) {
+        val o = JSONObject().put("event", "update").put("state", state)
+            .put("current", installedVersionName() + ".0")
+            .put("log", getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_UPDATE_LOG, "") ?: "")
+        if (version != null) o.put("version", version)
+        if (text != null) o.put("text", text)
+        emit(o)
+    }
+
+    private fun logUpdate(s: String) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_UPDATE_LOG, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + " " + s)
+            .apply()
+    }
+
+    /**
+     * Update check against the campus server. `manual` = asked from the OS Settings tab: reports progress there and
+     * installs only when `thenInstall`; otherwise it is the silent periodic auto-update (download, verify, install prompt).
+     */
+    fun checkAppUpdate(manual: Boolean, thenInstall: Boolean) {
+        if (otaInProgress) {
+            if (manual) emitUpdate("installing", pendingApk?.name)
+            return
+        }
+        val serverBaseUrl = lastBaseServerUrl
+        if (serverBaseUrl.isEmpty()) { if (manual) emitUpdate("error", text = "No server address set"); return }
         otaInProgress = true
+        if (manual) emitUpdate("checking")
         otaExecutor.execute {
+            var handedOver = false
             try {
-                val base = apiBase(serverBaseUrl) ?: return@execute
+                val base = apiBase(serverBaseUrl)
+                if (base == null) { if (manual) emitUpdate("error", text = "Bad server address"); return@execute }
                 val serverHost = Uri.parse(base).host
-                val versionUrl = URL("$base/api/v1/device/app-version")
-                val conn = (versionUrl.openConnection() as HttpURLConnection).apply {
+                val conn = (URL("$base/api/v1/device/app-version?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000
                     readTimeout = 5000
                 }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
+                val body = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
 
                 val json = JSONObject(body)
-                if (!json.optBoolean("success", false)) return@execute
+                if (!json.optBoolean("success", false)) { if (manual) emitUpdate("error", text = "The server has no app update information"); return@execute }
                 val remoteCode = json.optLong("versionCode", 0L)
+                val remoteName = json.optString("versionName", remoteCode.toString())
                 val apkUrlStr = json.optString("apkUrl", "")
                 val expectedSha = json.optString("sha256", "").lowercase()
                 if (remoteCode <= getInstalledVersionCode() || apkUrlStr.isEmpty()) {
+                    if (manual) emitUpdate("uptodate", version = remoteName)
                     return@execute
                 }
                 // Safety: only install an APK served by the configured server AND matching the advertised SHA-256.
-                if (expectedSha.length != 64 || URL(apkUrlStr).host != serverHost) return@execute
+                if (expectedSha.length != 64 || URL(apkUrlStr).host != serverHost) {
+                    if (manual) emitUpdate("error", text = "The update is not from the campus server")
+                    return@execute
+                }
+                if (manual && !thenInstall) { emitUpdate("available", version = remoteName); return@execute }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                    // Android asks the user once: "Install unknown apps" for this app
+                    if (manual) emitUpdate("error", text = "Allow Install unknown apps for DYPIU OS, then try again")
+                    handler.post {
+                        try {
+                            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {
+                        }
+                    }
+                    return@execute
+                }
 
+                if (manual) emitUpdate("installing", version = remoteName)
+                logUpdate("downloading $remoteName")
                 val apkFile = File(cacheDir, "NEXORA-TV-update.apk")
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
                 val dlConn = (URL(apkUrlStr).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 30000
                 }
-                dlConn.inputStream.use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            digest.update(buf, 0, n)
-                            output.write(buf, 0, n)
+                try {
+                    dlConn.inputStream.use { input ->
+                        FileOutputStream(apkFile).use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                digest.update(buf, 0, n)
+                                output.write(buf, 0, n)
+                            }
                         }
                     }
+                } finally {
+                    dlConn.disconnect()
                 }
-                dlConn.disconnect()
                 val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
                 if (actualSha != expectedSha) {
                     apkFile.delete()
+                    logUpdate("rejected $remoteName (hash mismatch)")
+                    if (manual) emitUpdate("error", text = "The downloaded update did not match its checksum")
                     return@execute
                 }
 
+                pendingApk = apkFile
+                handedOver = true
                 handler.post {
                     try {
-                        val contentUri = FileProvider.getUriForFile(
-                            this,
-                            "$packageName.fileprovider",
-                            apkFile
-                        )
+                        val contentUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
                         val installIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(contentUri, "application/vnd.android.package-archive")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
+                        logUpdate("install prompt for $remoteName")
                         startActivity(installIntent)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (manual) emitUpdate("error", text = "Could not start the installer")
+                    } finally {
+                        otaInProgress = false
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                logUpdate("update check failed: ${e.javaClass.simpleName}")
+                if (manual) emitUpdate("error", text = "Server not reachable")
             } finally {
-                otaInProgress = false
+                if (!handedOver) otaInProgress = false
             }
         }
+    }
+
+    // ── Calls from the OS screen (through OsBridge) ──
+    fun saveServerAndReload(url: String) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_SERVER_URL, url.trim().trimEnd('/')).apply()
+        runOnUiThread { reloadOs() }
+    }
+
+    fun clearPairing() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_SCREEN_ID).remove(KEY_DEVICE_KEY).apply()
+        runOnUiThread { try { etScreenId.setText(""); findViewById<EditText>(R.id.etDeviceKey).setText("") } catch (_: Exception) {} }
+    }
+
+    fun reloadOs() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        loadKioskPlayer(prefs.getString(KEY_SERVER_URL, "") ?: "", prefs.getString(KEY_SCREEN_ID, "") ?: "")
     }
 
     private fun showConnectionError(message: String) {
@@ -501,7 +619,15 @@ class MainActivity : AppCompatActivity() {
             if (backPressCount >= 3) {
                 backPressCount = 0
                 openSetupOverlay()
+            } else if (osMode) {
+                emit(JSONObject().put("event", "key").put("code", 461))   // BACK: closes a menu, or leaves signage for the home screen
             }
+            return true
+        }
+
+        // Yellow remote key (or a keyboard Y on a Raspberry-Pi-style box) opens the staff PIN, as on the LG TVs
+        if (osMode && (keyCode == KeyEvent.KEYCODE_PROG_YELLOW || keyCode == KeyEvent.KEYCODE_Y)) {
+            emit(JSONObject().put("event", "key").put("code", 405))
             return true
         }
 
