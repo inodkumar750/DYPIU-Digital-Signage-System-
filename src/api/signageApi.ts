@@ -10,8 +10,9 @@ import {
   UserAccount,
 } from '../types/signage';
 
-const API_HOST = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-const API_BASE = `http://${API_HOST}:5000/api/v1`;
+// ── COLLEGE SERVER ─ Fixed IP, never changes ────────────────
+const NEXORA_SERVER = 'http://10.100.0.39:5000';
+const API_BASE = `${NEXORA_SERVER}/api/v1`;
 
 // SCREENS
 export async function getScreens(): Promise<ScreenDevice[]> {
@@ -82,11 +83,11 @@ export function formatMediaUrl(url?: string | null): string {
     trimmed.startsWith('blob:') ||
     trimmed.startsWith('data:')
   ) {
-    return trimmed;
+    // Replace any localhost/127.0.0.1 with college server
+    return trimmed.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/, NEXORA_SERVER);
   }
   if (trimmed.startsWith('/uploads/')) {
-    const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-    return `http://${host}:5000${trimmed}`;
+    return `${NEXORA_SERVER}${trimmed}`;
   }
   return trimmed;
 }

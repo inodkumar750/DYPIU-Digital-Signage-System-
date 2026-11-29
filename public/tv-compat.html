@@ -187,8 +187,9 @@
       }
 
       var screenId = getParam('tv') || getParam('screenId') || getParam('screen') || 'DYPIU-STENDY';
-      var host = window.location.hostname || 'localhost';
-      var apiBase = 'http://' + host + ':5000/api/v1';
+      // ── COLLEGE SERVER (fixed IP — no need to change daily) ──
+      var NEXORA_API = 'http://10.100.0.39:5000/api/v1';
+      var apiBase = NEXORA_API;
 
       var imgEl = document.getElementById('imgPlayer');
       var vidEl = document.getElementById('vidPlayer');
