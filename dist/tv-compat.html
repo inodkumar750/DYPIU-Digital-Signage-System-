@@ -222,6 +222,20 @@
         if (screenId) window.localStorage.setItem('nexora_screen_id', screenId);
         else screenId = window.localStorage.getItem('nexora_screen_id') || '';
       } catch (e) {}
+      // Inside the DYPIU OS loader app (webOS): report to it and forward remote keys, like the React player does.
+      var embedded = getParam('embedded') === '1';
+      function tellShell(ev, extra) {
+        if (!embedded) return;
+        var m = { type: 'dypiu-os', event: ev };
+        if (extra) for (var k in extra) m[k] = extra[k];
+        try { window.parent.postMessage(m, '*'); } catch (e) {}
+      }
+      if (embedded) {
+        document.addEventListener('keydown', function (e) {
+          if (!e.repeat) tellShell('key', { code: e.keyCode });
+        });
+        if (screenId) tellShell('ready', { screenId: screenId }); else tellShell('pairing');
+      }
       var host = window.location.hostname || 'localhost';
       var port = window.location.port;
       // Served by the API itself (port 5000 / reverse proxy) -> same origin; dev server -> API on :5000.
@@ -410,6 +424,7 @@
           applyBarConfig();
           if (tvBar && tvBar.text) setTickerText(null);
 
+          tellShell('ready', { screenId: screenId, screenName: data.screenName || '' });
           if (data.screenName) {
             scrSubEl.textContent = data.screenName + ' · ' + (data.building || '') + ' (' + (data.floor || '') + ')';
           }
