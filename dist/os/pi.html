@@ -27,7 +27,7 @@
   <div id="fb"><div><h1>DYPIU OS</h1><p id="fbMsg">Starting…</p></div></div>
 
   <script>
-    var LOADER_VERSION = 'pi-1.0';
+    var LOADER_VERSION = 'pi-1.5';
     var LS = window.localStorage;
     function $(id) { return document.getElementById(id); }
 
@@ -87,17 +87,108 @@
       }, 12000);
     }
 
+    // ── Apps and updates ──
+    // A small helper on the board (dypiu-helper, listening on 127.0.0.1 only) starts YouTube / Web Browser / Bluetooth and
+    // installs updates of the kiosk itself. Without it (not installed yet) the Apps tab stays hidden.
+    var HELPER = 'http://127.0.0.1:8765';
+    var helperVersion = null, piLatest = '';
+    function xhr(method, url, cb, timeout) {
+      var x = new XMLHttpRequest();
+      x.open(method, url, true); x.timeout = timeout || 6000;
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        var j = null; try { j = JSON.parse(x.responseText); } catch (e) {}
+        cb(x.status, j, x.responseText);
+      };
+      try { x.send(method === 'POST' ? '' : null); } catch (e) { cb(0, null, ''); }
+    }
+    function loadPiApps() {
+      xhr('GET', HELPER + '/apps', function (st, j) {
+        if (st === 200 && j && j.ok) { helperVersion = String(j.version || '0'); toOs({ event: 'apps', list: j.apps || [] }); }
+        else { helperVersion = null; toOs({ event: 'apps', list: [] }); }
+      });
+    }
+    function launchPi(id) {
+      if (id === 'bluetooth') { location.href = HELPER + '/offline?stay=1&tab=bt'; return; }
+      if (id === 'wifi') { location.href = HELPER + '/offline?stay=1&tab=net'; return; }
+      xhr('POST', HELPER + '/launch/' + encodeURIComponent(id), function (st, j) {
+        toOs({ event: 'launchResult', id: id, ok: st === 200 && !!(j && j.ok), text: (j && j.error) || 'the board helper is not running' });
+      });
+    }
+    // Settings tab controls (sound output, volume, Wi-Fi, Bluetooth): relayed to the helper, the answer goes back to the OS screen
+    function piSys(op, arg) {
+      var get = op === 'get';
+      var path = get ? '/system' : '/system/' + encodeURIComponent(op) + (arg !== undefined && arg !== null ? '/' + encodeURIComponent(arg) : '');
+      xhr(get ? 'GET' : 'POST', HELPER + path, function (st, j) { toOs({ event: 'system', data: (st === 200 && j && j.ok) ? j : null }); }, 9000);
+    }
+    // Server watchdog: if the campus server stops answering (Wi-Fi down) for about a minute, open the board's own network
+    // screen (served by the helper, works offline) so Wi-Fi can be fixed. It returns here by itself when the server is back.
+    var downCount = 0;
+    function watchdog() {
+      xhr('GET', server() + '/os/apps.json?t=' + new Date().getTime(), function (st) {
+        if (st === 200) { downCount = 0; return; }
+        downCount++;
+        if (downCount >= 6) { xhr('GET', HELPER + '/health', function (hs) { if (hs === 200) location.href = HELPER + '/offline'; else downCount = 0; }, 3000); }
+      }, 5000);
+    }
+    setInterval(watchdog, 10000);
+    function verNewer(a, b) {
+      var x = String(a).split('.'), y = String(b).split('.');
+      for (var i = 0; i < 4; i++) { var p = parseInt(x[i], 10) || 0, q = parseInt(y[i], 10) || 0; if (p !== q) return p > q; }
+      return false;
+    }
+    function piCheckUpdate() {
+      toOs({ event: 'update', state: 'checking', current: helperVersion || '?' });
+      xhr('GET', server() + '/pi/VERSION?t=' + new Date().getTime(), function (st, j, text) {
+        var latest = String(text || '').replace(/\s+/g, '');
+        if (st !== 200 || !/^[0-9][0-9.]*$/.test(latest)) { toOs({ event: 'update', state: 'error', text: 'Cannot reach the campus server' }); return; }
+        piLatest = latest;
+        xhr('GET', HELPER + '/apps', function (s2, j2) {
+          if (!(s2 === 200 && j2 && j2.ok)) {
+            toOs({ event: 'update', state: 'error', text: 'First install on the board (once): curl -fsSL ' + server() + '/pi/pi-update.sh | sudo bash -s -- ' + server() });
+            return;
+          }
+          helperVersion = String(j2.version || '0');
+          if (verNewer(latest, helperVersion)) toOs({ event: 'update', state: 'available', version: latest, current: helperVersion });
+          else toOs({ event: 'update', state: 'uptodate', current: helperVersion, version: latest });
+        });
+      });
+    }
+    function piInstallUpdate() {
+      toOs({ event: 'update', state: 'installing', version: piLatest, current: helperVersion || '?' });
+      xhr('POST', HELPER + '/update', function (st, j) {
+        if (!(st === 200 && j && j.ok)) { toOs({ event: 'update', state: 'error', text: (j && j.error) || 'the board helper is not running' }); return; }
+        var tries = 0;
+        (function poll() {
+          tries++;
+          xhr('GET', HELPER + '/update/status', function (s2, j2) {
+            if (s2 === 200 && j2 && j2.running === false && j2.code !== null && j2.code !== undefined) {
+              if (j2.code === 0) toOs({ event: 'update', state: 'installed', version: piLatest });
+              else toOs({ event: 'update', state: 'error', text: String(j2.log || 'update failed').slice(-120) });
+              return;
+            }
+            if (s2 === 0 && tries > 3) {                      // the helper was restarted by the update itself
+              toOs({ event: 'update', state: 'installed', version: piLatest });
+              setTimeout(function () { location.reload(); }, 15000);
+              return;
+            }
+            if (tries < 200) setTimeout(poll, 3000);
+          }, 4000);
+        })();
+      }, 10000);
+    }
+
     window.addEventListener('message', function (e) {
       var m = e.data; if (!m || e.origin !== location.origin) return;
       if (m.type === 'dypiu-os' && m.cmd) {
-        if (m.cmd === 'os-ready') { osReady = true; clearTimeout(osTimer); clearTimeout(retryTimer); if (view === 'fallback') setView('os'); sendState(); }
+        if (m.cmd === 'os-ready') { osReady = true; clearTimeout(osTimer); clearTimeout(retryTimer); if (view === 'fallback') setView('os'); sendState(); loadPiApps(); }
         else if (m.cmd === 'getState') sendState();
-        else if (m.cmd === 'launch') toOs({ event: 'launchResult', id: m.id, ok: false, text: 'no apps on this board' });
-        else if (m.cmd === 'checkUpdate' || m.cmd === 'installUpdate') {
-          // The screen updates itself from the server; nothing is installed on a Pi board
-          toOs({ event: 'update', state: 'checking', current: LOADER_VERSION });
-          setTimeout(function () { toOs({ event: 'update', state: 'uptodate', current: LOADER_VERSION, version: LOADER_VERSION }); }, 700);
-        }
+        else if (m.cmd === 'launch') launchPi(m.id);
+        else if (m.cmd === 'btPage') location.href = HELPER + '/offline?stay=1&tab=bt';
+        else if (m.cmd === 'wifiPage') location.href = HELPER + '/offline?stay=1&tab=net';
+        else if (m.cmd === 'sys') piSys(m.op, m.arg);
+        else if (m.cmd === 'checkUpdate') piCheckUpdate();
+        else if (m.cmd === 'installUpdate') { if (piLatest) piInstallUpdate(); else piCheckUpdate(); }
         else if (m.cmd === 'signage') showSignage();
         else if (m.cmd === 'repair') {
           LS.removeItem('nexora_screen'); LS.removeItem('nexora_key'); LS.setItem('dypiu_paired', '0'); LS.removeItem('dypiu_screen_name'); paired = false;

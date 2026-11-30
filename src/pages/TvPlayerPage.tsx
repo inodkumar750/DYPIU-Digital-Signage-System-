@@ -1282,6 +1282,44 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
           width: '100%',
         }}
       >
+        {/* Blurred copy of the image fills the letterbox instead of flat purple */}
+        {!isActualVideo && imageSource && (
+          <React.Fragment key={`bg-${media.id}`}>
+            <img
+              src={imageSource}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              decoding="async"
+              style={{
+                position: 'absolute',
+                top: '-8%',
+                left: '-8%',
+                width: '116%',
+                height: '116%',
+                objectFit: 'cover',
+                filter: 'blur(26px) saturate(1.08) brightness(0.92)',
+                WebkitFilter: 'blur(26px) saturate(1.08) brightness(0.92)',
+                pointerEvents: 'none',
+              }}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: 'rgba(15, 5, 29, 0.25)',
+                pointerEvents: 'none',
+              }}
+            />
+          </React.Fragment>
+        )}
         <div
           className="absolute inset-0 flex items-center justify-center p-0 overflow-hidden"
           style={{

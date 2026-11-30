@@ -7,6 +7,9 @@
 body.theme-navy  { --bg:#0e1a2b; --panel:#16273d; --card:#1d3049; --text:#eef2f7; --muted:#9fb0c4; --ring:#ffffff; --pill:#eef2f7; --pillText:#0e1a2b; --accent:#5fb0ff; }
 body.theme-gold  { --bg:#1c1b19; --panel:#2a2824; --card:#2f2c27; --text:#f3ecdd; --muted:#a99f8c; --ring:#c9a24b; --pill:#c9a24b; --pillText:#1c1b19; --accent:#c9a24b; }
 body.theme-light { --bg:#f4f1ea; --panel:#e8e3d8; --card:#ffffff; --text:#1b2430; --muted:#6a6f78; --ring:#1b2430; --pill:#1b2430; --pillText:#f4f1ea; --accent:#1f7ad1; }
+body.theme-black { --bg:#000000; --panel:#000000; --card:#000000; --text:#ffffff; --muted:#d0d0d0; --ring:#ffffff; --pill:#ffffff; --pillText:#000000; --accent:#ffffff; }
+body.theme-black .srow, body.theme-black .item .card, body.theme-black .tab, body.theme-black .btn, body.theme-black .pk, body.theme-black .sbtn, body.theme-black #overlay .card { box-shadow: inset 0 0 0 2px #3a3a3a; }
+body.theme-black .tab.on, body.theme-black .srow.focus { box-shadow: inset 0 0 0 3px #fff; }
 body.theme-green { --bg:#0f2420; --panel:#173831; --card:#1d443b; --text:#e7f2ee; --muted:#90b3a8; --ring:#7ad6a6; --pill:#7ad6a6; --pillText:#0f2420; --accent:#7ad6a6; }
 
 html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
