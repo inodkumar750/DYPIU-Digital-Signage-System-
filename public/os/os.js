@@ -2,7 +2,7 @@
    served by the campus server, so a `git push` here changes every TV without reinstalling anything.
    ES5 only: older webOS browsers are in the fleet. */
 (function () {
-  var OS_UI_VERSION = '3.8';
+  var OS_UI_VERSION = '3.9';
   var LS = window.localStorage;
   function $(id) { return document.getElementById(id); }
   function lsGet(k, fb) { try { var v = LS.getItem(k); return v === null ? fb : v; } catch (e) { return fb; } }
@@ -380,7 +380,7 @@
         extra.push({ title: 'Sound output', sub: 'HDMI to the screen, the headphone jack or a paired Bluetooth speaker. OK or left / right switches', value: cur ? sinkName(cur) : '—', act: function () { sysOp('audio-next'); }, adj: function () { sysOp('audio-next'); } });
         extra.push({ title: 'Volume', sub: 'Left / right changes the level, OK mutes', value: a.mute ? 'Muted' : (a.volume === null ? '—' : a.volume + '%'), act: function () { sysOp('mute'); }, adj: function (d) { sysOp('volume', d > 0 ? 5 : -5); } });
       }
-      if (w) extra.push({ title: 'Wi-Fi', sub: (w.ssid ? 'Connected to ' + w.ssid : (w.on ? 'Not connected' : 'Wi-Fi is off')) + (info.ip ? ' · board address ' + info.ip : '') + ' · OK opens the Wi-Fi manager, left / right switches Wi-Fi on or off (off only when a network cable is connected)', value: w.on ? (w.ssid || 'On') : 'Off', act: function () { launchApp('wifi', 'Wi-Fi'); }, adj: function () { sysOp('wifi-toggle'); } });
+      if (w) extra.push({ title: 'Wi-Fi', sub: (w.ssid ? 'Connected to ' + w.ssid : (w.on ? 'Not connected' : 'Wi-Fi is off')) + (info.ip ? ' · board address ' + info.ip : '') + ' · OK opens the Wi-Fi manager, left / right switches Wi-Fi on or off (off only when a network cable is connected)', value: w.on ? (w.ssid || 'On') : 'Off', act: function () { toLoader('wifiPage'); }, adj: function () { sysOp('wifi-toggle'); } });
       if (b) extra.push({ title: 'Bluetooth', sub: (b.devices.length ? 'Connected: ' + b.devices.join(', ') : (b.on ? 'No device connected' : 'Bluetooth is off')) + ' · OK opens the Bluetooth manager, left / right switches it on or off', value: b.on ? 'On' : 'Off', act: function () { launchApp('bluetooth', 'Bluetooth'); }, adj: function () { sysOp('bt-toggle'); } });
     }
     rows.splice.apply(rows, [1, 0].concat(extra));

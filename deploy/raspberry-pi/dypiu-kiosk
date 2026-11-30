@@ -11,9 +11,10 @@ Q=""
 [ -n "${DEVICE_KEY:-}" ] && Q="${Q:+$Q&}key=$DEVICE_KEY"
 [ -n "$Q" ] && URL="$URL?$Q"
 
-# Wait (up to 2 minutes) for the network and the server so a cold boot does not stop on an error page
-for i in $(seq 1 60); do
-  curl -fsS -m 3 -o /dev/null "$SERVER_URL/os/pi.html" && break
+# Wait (up to ~80 s) for the network and the server so a cold boot does not stop on an error page
+SERVER_UP=0
+for i in $(seq 1 40); do
+  curl -fsS -m 3 -o /dev/null "$SERVER_URL/os/pi.html" && { SERVER_UP=1; break; }
   sleep 2
 done
 
@@ -22,6 +23,9 @@ done
 if command -v dypiu-helper >/dev/null 2>&1; then
   pkill -f '/usr/local/bin/dypiu-helper' 2>/dev/null || true
   setsid /usr/local/bin/dypiu-helper >/dev/null 2>&1 &
+  # Server not reachable (Wi-Fi down): open the board's own network screen so Wi-Fi can be fixed. It goes on to the
+  # DYPIU OS by itself as soon as the server answers.
+  if [ "$SERVER_UP" = 0 ]; then sleep 2; URL="http://127.0.0.1:${HELPER_PORT:-8765}/offline"; fi
 fi
 
 PROFILE="$HOME/.config/dypiu-kiosk"

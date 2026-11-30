@@ -285,6 +285,198 @@ def system_op(op, arg):
     return True
 
 
+# ── Local network screen: works without the campus server, so Wi-Fi can always be fixed from the board ──
+OFFLINE_HTML = r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DYPIU OS - Network</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#000;color:#fff;font:26px/1.35 system-ui,sans-serif}
+  body{padding:48px 64px;overflow:auto}
+  h1{margin:0 0 6px;font-size:44px;letter-spacing:.04em}
+  .sub{color:#d0d0d0;margin-bottom:24px}
+  .stat{display:flex;flex-wrap:wrap;gap:12px 36px;margin:18px 0 26px;padding:18px 24px;border:2px solid #3a3a3a;border-radius:18px}
+  .stat b{color:#fff}.ok{color:#7dff9b}.bad{color:#ff8a8a}
+  button,input{font:inherit;color:#fff;background:#000;border:2px solid #3a3a3a;border-radius:16px;padding:14px 22px}
+  button{cursor:pointer;text-align:left}
+  button:focus,input:focus,button:hover{outline:none;border-color:#fff;box-shadow:0 0 0 3px #fff}
+  .row{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:22px}
+  #nets{display:flex;flex-direction:column;gap:12px;margin-bottom:22px}
+  #nets button{display:flex;justify-content:space-between;gap:24px;width:100%}
+  #nets .cur{border-color:#7dff9b}
+  #pw{display:none;margin-bottom:22px}
+  #pw input{width:min(520px,100%);margin-right:12px}
+  #msg{min-height:34px;margin-top:6px}
+  .hint{color:#aaa;font-size:20px;margin-top:20px}
+</style></head><body>
+<h1>DYPIU OS - Network</h1>
+<div class="sub">The server cannot be reached, or you opened Wi-Fi from Settings. Pick a network below.</div>
+<div class="stat" id="stat">Checking...</div>
+<div class="row">
+  <button id="scan">Scan networks</button>
+  <button id="wifion" style="display:none">Turn Wi-Fi on</button>
+  <button id="back" style="display:none">Open DYPIU OS</button>
+</div>
+<div id="nets"></div>
+<div id="pw"><div id="pwlabel" style="margin-bottom:10px"></div>
+  <input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off">
+  <button id="show">Show</button> <button id="go">Connect</button> <button id="cancel">Cancel</button></div>
+<div id="msg"></div>
+<div class="hint">Keyboard: Up / Down moves, Enter selects. This page works without the server. Ethernet cable also works.</div>
+<script>
+var stay = /[?&]stay=1/.test(location.search), target = '', scanning = false, chosen = null, nets = [];
+function $(i){return document.getElementById(i)}
+function api(method, path, body, cb){
+  var x = new XMLHttpRequest(); x.open(method, path, true); x.timeout = 60000;
+  if (body) x.setRequestHeader('Content-Type', 'application/json');
+  x.onreadystatechange = function(){ if (x.readyState !== 4) return; var j = null; try { j = JSON.parse(x.responseText); } catch(e){} cb(x.status, j); };
+  x.send(body ? JSON.stringify(body) : null);
+}
+function esc(s){return String(s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function say(t, bad){ $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+function status(){
+  api('GET', '/wifi/status', null, function(st, j){
+    if (st !== 200 || !j) { $('stat').innerHTML = '<span class="bad">The board helper did not answer.</span>'; return; }
+    target = j.target || '';
+    $('stat').innerHTML = '<span>Wi-Fi: <b>' + (j.wifi.on ? (j.wifi.ssid ? esc(j.wifi.ssid) : 'not connected') : 'off') + '</b></span>' +
+      '<span>Board address: <b>' + (j.ip ? esc(j.ip) : 'none') + '</b></span>' +
+      '<span>Server: <b class="' + (j.server ? 'ok' : 'bad') + '">' + (j.server ? 'reachable' : 'not reachable') + '</b></span>';
+    $('wifion').style.display = j.wifi.on ? 'none' : '';
+    $('back').style.display = (j.server && target) ? '' : 'none';
+    if (j.server && target && !stay) location.href = target;
+  });
+}
+function drawNets(){
+  var h = '';
+  nets.forEach(function(n, i){
+    h += '<button data-i="' + i + '"' + (n.active ? ' class="cur"' : '') + '><span>' + esc(n.ssid) + (n.active ? ' (connected)' : '') +
+      '</span><span>' + (n.secure ? 'secured  ' : 'open  ') + n.signal + '%</span></button>';
+  });
+  $('nets').innerHTML = h || '<div class="sub">No networks found. Try Scan again.</div>';
+  var bs = $('nets').querySelectorAll('button');
+  for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){ choose(nets[parseInt(this.getAttribute('data-i'), 10)]); };
+}
+function scan(){
+  if (scanning) return; scanning = true; say('Scanning...');
+  api('GET', '/wifi/scan', null, function(st, j){
+    scanning = false;
+    if (st !== 200 || !j) { say('Could not scan (is Wi-Fi switched off?)', true); return; }
+    nets = j.networks || []; drawNets(); say(nets.length + ' network(s) found');
+    var f = $('nets').querySelector('button'); if (f) f.focus();
+  });
+}
+function choose(n){
+  chosen = n; $('pass').value = '';
+  if (!n.secure) { connect(); return; }
+  $('pw').style.display = 'block'; $('pwlabel').textContent = 'Password for ' + n.ssid; $('pass').focus();
+}
+function connect(){
+  if (!chosen) return; say('Connecting to ' + chosen.ssid + '...');
+  var pw = $('pass').value; $('pw').style.display = 'none';
+  api('POST', '/wifi/connect', { ssid: chosen.ssid, password: pw }, function(st, j){
+    if (st === 200 && j && j.ok) { say('Connected to ' + chosen.ssid); status(); setTimeout(scan, 1500); }
+    else say((j && j.error) ? j.error : 'Could not connect', true);
+  });
+}
+$('scan').onclick = scan;
+$('wifion').onclick = function(){ api('POST', '/wifi/on', {}, function(){ say('Wi-Fi switched on'); setTimeout(function(){ status(); scan(); }, 3000); }); };
+$('back').onclick = function(){ if (target) location.href = target; };
+$('go').onclick = connect;
+$('cancel').onclick = function(){ $('pw').style.display = 'none'; chosen = null; };
+$('show').onclick = function(){ var p = $('pass'); p.type = p.type === 'password' ? 'text' : 'password'; $('show').textContent = p.type === 'password' ? 'Show' : 'Hide'; };
+$('pass').onkeydown = function(e){ if (e.key === 'Enter') connect(); };
+document.addEventListener('keydown', function(e){
+  if (e.target && e.target.tagName === 'INPUT') return;
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  var all = Array.prototype.slice.call(document.querySelectorAll('button')).filter(function(b){ return b.offsetParent !== null; });
+  var i = all.indexOf(document.activeElement); i = e.key === 'ArrowDown' ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
+  if (all[i]) all[i].focus(); e.preventDefault();
+});
+status(); setInterval(status, 4000); scan();
+</script></body></html>
+'''
+LOCAL_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+
+
+def server_reachable():
+    if not SERVER_URL:
+        return False
+    try:
+        import urllib.request
+        with urllib.request.urlopen(SERVER_URL + "/os/pi.html", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def wifi_target():
+    q = []
+    if os.environ.get("SCREEN_ID"):
+        q.append("screen=" + os.environ["SCREEN_ID"])
+    if os.environ.get("DEVICE_KEY"):
+        q.append("key=" + os.environ["DEVICE_KEY"])
+    return SERVER_URL + "/os/pi.html" + ("?" + "&".join(q) if q else "") if SERVER_URL else ""
+
+
+def split_nmcli(line):
+    parts, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur += ch
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    return parts
+
+
+def wifi_scan():
+    if not shutil.which("nmcli"):
+        return None
+    run(["nmcli", "radio", "wifi", "on"])
+    rc, out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes"], timeout=25)
+    if rc != 0:
+        return None
+    best = {}
+    for line in out.splitlines():
+        f = split_nmcli(line)
+        if len(f) < 4 or not f[1]:
+            continue
+        try:
+            sig = int(f[2])
+        except ValueError:
+            sig = 0
+        item = {"ssid": f[1], "signal": sig, "secure": f[3].strip() not in ("", "--"), "active": f[0].strip() == "*"}
+        old = best.get(item["ssid"])
+        if not old or item["active"] or (not old["active"] and sig > old["signal"]):
+            best[item["ssid"]] = item
+    return sorted(best.values(), key=lambda n: (not n["active"], -n["signal"]))
+
+
+def wifi_connect(ssid, password):
+    if not shutil.which("nmcli"):
+        return False, "NetworkManager is not installed"
+    if not ssid or len(ssid.encode("utf-8")) > 32:
+        return False, "Bad network name"
+    if len(password) > 63:
+        return False, "Password too long"
+    run(["nmcli", "connection", "delete", "id", ssid])  # drop a saved copy with an old password
+    cmd = ["nmcli"] + (["--ask"] if password else []) + ["dev", "wifi", "connect", ssid]
+    try:
+        r = subprocess.run(cmd, input=(password + "\n") if password else None, capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.SubprocessError):
+        return False, "Connecting took too long"
+    if r.returncode == 0:
+        return True, ""
+    msg = (r.stderr or r.stdout or "").strip().splitlines()
+    return False, (msg[-1][:120] if msg else "Could not connect (wrong password?)")
+
+
 def start_update():
     """Runs the root-owned updater (installed by setup-pi.sh, allowed through one sudoers rule). It downloads the new
     kiosk files from the campus server and reinstalls them; the screen restarts itself when it is done."""
@@ -323,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _origin_ok(self):
         origin = self.headers.get("Origin")
-        return origin is None or (ORIGIN != "" and origin == ORIGIN)
+        return origin is None or origin in LOCAL_ORIGINS or (ORIGIN != "" and origin == ORIGIN)
 
     def _send(self, code, body=None):
         data = json.dumps(body).encode("utf-8") if body is not None else b""
@@ -360,6 +552,22 @@ class Handler(BaseHTTPRequestHandler):
         if not self._origin_ok():
             return self._send(403, {"ok": False})
         path = urlparse(self.path).path
+        if path == "/offline":
+            data = OFFLINE_HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/wifi/status":
+            st = system_state()
+            return self._send(200, {"ok": True, "wifi": st["wifi"] or {"on": False, "ssid": ""}, "ip": st["ip"],
+                                    "server": server_reachable(), "target": wifi_target()})
+        if path == "/wifi/scan":
+            nets = wifi_scan()
+            return self._send(200 if nets is not None else 500, {"ok": nets is not None, "networks": nets or []})
         if path == "/apps":
             return self._send(200, {"ok": True, "apps": available(), "minutes": MINUTES, "version": VERSION})
         if path == "/system":
@@ -372,9 +580,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         # Browsers always send Origin on a cross-origin POST; a POST without it did not come from the campus page.
-        if self.headers.get("Origin") != ORIGIN or not ORIGIN:
+        origin = self.headers.get("Origin")
+        if not origin or not (origin in LOCAL_ORIGINS or (ORIGIN and origin == ORIGIN)):
             return self._send(403, {"ok": False, "error": "forbidden"})
         path = urlparse(self.path).path
+        if path == "/wifi/connect":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+            except ValueError:
+                return self._send(400, {"ok": False, "error": "bad request"})
+            ok, err = wifi_connect(str(body.get("ssid") or ""), str(body.get("password") or ""))
+            return self._send(200 if ok else 400, {"ok": ok, "error": err})
+        if path == "/wifi/on":
+            run(["nmcli", "radio", "wifi", "on"])
+            return self._send(200, {"ok": True})
         if path.startswith("/launch/"):
             ok, err = launch(path[len("/launch/"):])
             return self._send(200 if ok else 400, {"ok": ok, "error": err})
