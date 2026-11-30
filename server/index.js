@@ -156,7 +156,13 @@ app.use('/api', (req, res) => res.status(404).json({ success: false, error: 'Unk
 // ── Built CMS (production: one port serves UI + API) ─────────────
 if (fs.existsSync(path.join(distDir, 'index.html'))) {
   app.use(express.static(distDir, { index: false, maxAge: '1h' }));
-  app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => res.sendFile(path.join(distDir, 'index.html')));
+  // Never cache the SPA entry point. Each load must discover the current
+  // hashed JavaScript bundle after a deployment; stale HTML can otherwise
+  // request a removed/older bundle on only some devices.
+  app.get(/^\/(?!api\/|uploads\/).*/, (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
 }
 
 app.use(errorHandler);

@@ -168,6 +168,10 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   const logoTapCountRef = useRef<number>(0);
   const logoTapTimerRef = useRef<number | null>(null);
   const tickerSyncPauseUntilRef = useRef<number>(0);
+  // Device clocks are not reliable enough for a group switch. The feed keeps
+  // this offset aligned with the server clock using the request midpoint.
+  const serverClockRef = useRef({ offsetMs: 0, initialized: false });
+  const syncPlaybackOffsetRef = useRef(0);
 
   // Auth for write calls made from this page: the admin's session, or the TV's own device key.
   const playerHeaders = (): Record<string, string> => {
@@ -222,9 +226,12 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
     };
   }, []);
 
-  // Update schedule clock every 5s so scheduled campaigns trigger on the exact minute
+  // Drive campaign boundaries from the same corrected clock as synchronized
+  // groups. This also makes a group-targeted campaign begin together.
   useEffect(() => {
-    const t = window.setInterval(() => setNowTick(new Date()), 5000);
+    const update = () => setNowTick(new Date(Date.now() + serverClockRef.current.offsetMs));
+    update();
+    const t = window.setInterval(update, 250);
     return () => window.clearInterval(t);
   }, []);
 
@@ -238,7 +245,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   }, [showTvTicker]);
 
   // Live auto-sync.
-  //  • Kiosk / TV (no admin session): one lightweight, version-checked request to /device/:id/feed.
+  //  • Kiosk / TV (no admin session): a lightweight, version-checked request to /device/:id/feed.
   //    The server answers {unchanged:true} when nothing relevant changed, so an idle TV costs almost nothing.
   //  • Admin preview (signed-in): the authenticated CMS endpoints.
   useEffect(() => {
@@ -298,11 +305,24 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
             applyData({ screens: ok(sR), playlists: ok(pR), media: ok(mR), campaigns: ok(cR), groups: ok(gR), settings: ok(stR) });
           }
         } else if (selectedScreenId) {
+          const requestedAt = Date.now();
           const res = await fetch(
             `${API_BASE}/device/${encodeURIComponent(selectedScreenId)}/feed?v=${encodeURIComponent(feedVersion)}`,
             { headers: { 'X-Device-Key': getDeviceKey() } }
           );
           const json = await res.json();
+          const receivedAt = Date.now();
+          if (Number.isFinite(json.serverNowMs)) {
+            const measuredOffset = Number(json.serverNowMs) - (requestedAt + receivedAt) / 2;
+            serverClockRef.current = {
+              // Smooth minor LAN request jitter without allowing one slow
+              // request to visibly move a synchronized group.
+              offsetMs: serverClockRef.current.initialized
+                ? serverClockRef.current.offsetMs * 0.8 + measuredOffset * 0.2
+                : measuredOffset,
+              initialized: true,
+            };
+          }
           if (!cancelled && json.success && !json.unchanged && json.data) {
             feedVersion = json.version;
             applyData(json.data);
@@ -314,7 +334,9 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
     };
 
     fetchLatestData();
-    const pollInterval = window.setInterval(fetchLatestData, 5000);
+    // Group revisions are scheduled five seconds ahead. A one-second LAN
+    // check makes every member receive and preload the revision in time.
+    const pollInterval = window.setInterval(fetchLatestData, 1000);
     return () => {
       cancelled = true;
       clearInterval(pollInterval);
@@ -406,6 +428,20 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   const effectivePlaylistId =
     activeCampaign?.playlistId || activeScreen?.assignedPlaylistId || groupDefaultPlaylistId;
 
+  // A group playlist has a persisted server-clock epoch. It also anchors
+  // group-targeted campaigns, while individual non-group playlists continue
+  // to use the ordinary player timer.
+  const synchronizedGroup = useMemo(() => {
+    if (!activeScreen?.id || !effectivePlaylistId) return null;
+    const memberships = currentGroups.filter(
+      (g) => g.screenIds.includes(activeScreen.id) && Number(g.syncEpochMs) > 0
+    );
+    if (activeCampaign) {
+      return memberships.find((g) => activeCampaign.targetGroupIds.includes(g.id)) || null;
+    }
+    return memberships.find((g) => g.assignedPlaylistId === effectivePlaylistId) || null;
+  }, [activeScreen?.id, activeCampaign, currentGroups, effectivePlaylistId]);
+
   const assignedPlaylist = useMemo(() => {
     if (!effectivePlaylistId) return null;
     return currentPlaylists.find((p) => p.id === effectivePlaylistId) || null;
@@ -488,21 +524,61 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       .filter((s) => Boolean(s.media));
   }, [assignedPlaylist, currentMedia]);
 
+  const isSynchronizedGroup = Boolean(synchronizedGroup && slides.length > 0);
+
   // INSTANT PRELOADER: Pre-caches image slides in browser memory without consuming hardware video decoders on TV
   useEffect(() => {
     if (!slides || slides.length === 0) return;
     slides.forEach((slide) => {
       const media = slide.media;
-      if (!media || media.type !== 'Image') return;
+      if (!media) return;
       const src = formatMediaUrl(
         media.thumbnailUrl || media.fileUrl || `/src/assets/images/${media.fileName}`
       );
-      if (src) {
+      if (media.type === 'Image' && src) {
         const img = new Image();
         img.src = src;
       }
+      // Request video bytes/metadata before the common start time. The visible
+      // player still owns the decoder, so this is safe on constrained TVs.
+      if (media.type === 'Video' && src) {
+        const video = document.createElement('video');
+        video.preload = 'auto';
+        video.src = src;
+        video.load();
+      }
     });
   }, [slides]);
+
+  // Derive the active slide from the shared epoch rather than the moment this
+  // particular TV received an update. This is the core group synchronization
+  // path: a late client immediately seeks to the correct item/position.
+  useEffect(() => {
+    if (!isSynchronizedGroup || !synchronizedGroup) return;
+
+    const durations = slides.map((slide) =>
+      Math.max(1, slide.displayDurationSeconds || assignedPlaylist?.defaultImageDuration || 10) * 1000
+    );
+    const cycleMs = durations.reduce((sum, duration) => sum + duration, 0);
+    if (cycleMs <= 0) return;
+
+    const updateFromGroupClock = () => {
+      const serverNowMs = Date.now() + serverClockRef.current.offsetMs;
+      const elapsedMs = Math.max(0, serverNowMs - Number(synchronizedGroup.syncEpochMs));
+      let inCycleMs = elapsedMs % cycleMs;
+      let index = 0;
+      for (; index < durations.length - 1 && inCycleMs >= durations[index]; index += 1) {
+        inCycleMs -= durations[index];
+      }
+      syncPlaybackOffsetRef.current = inCycleMs / 1000;
+      setCurrentSlideIndex((previous) => (previous === index ? previous : index));
+      setSlideProgress(Math.min(100, Math.round((inCycleMs / durations[index]) * 100)));
+    };
+
+    updateFromGroupClock();
+    const timer = window.setInterval(updateFromGroupClock, 50);
+    return () => window.clearInterval(timer);
+  }, [isSynchronizedGroup, synchronizedGroup?.syncEpochMs, slides, assignedPlaylist?.defaultImageDuration]);
 
   const currentSlide = slides[currentSlideIndex] || slides[0];
 
@@ -516,6 +592,33 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       vid.pause();
     }
   }, [isPlaying, currentSlide?.mediaId]);
+
+  // Video decoders can start a little late even after preload. Align a group
+  // member to the shared playback position on load and correct material drift.
+  useEffect(() => {
+    if (!isSynchronizedGroup || !currentSlide || currentSlide.media?.type !== 'Video') return;
+    const alignVideo = () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+      const expected = syncPlaybackOffsetRef.current;
+      if (Math.abs(video.currentTime - expected) > 0.15) {
+        try {
+          video.currentTime = Math.min(expected, Math.max(0, (video.duration || expected) - 0.05));
+        } catch {
+          // Some TV webviews reject a seek while their decoder is changing source.
+        }
+      }
+      if (isPlaying) video.play().catch(() => {});
+    };
+    alignVideo();
+    const video = videoRef.current;
+    video?.addEventListener('loadedmetadata', alignVideo);
+    const timer = window.setInterval(alignVideo, 1500);
+    return () => {
+      video?.removeEventListener('loadedmetadata', alignVideo);
+      window.clearInterval(timer);
+    };
+  }, [isSynchronizedGroup, currentSlide?.mediaId, isPlaying]);
 
   // Clamp index if playlist shrinks
   useEffect(() => {
@@ -550,6 +653,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
 
   // Slide Rotation Engine (only depends on primitives so 3s polling never resets the slide timer)
   useEffect(() => {
+    if (isSynchronizedGroup) return;
     if (!isPlaying || slides.length === 0 || !currentSlideMediaId) return;
 
     const durationSec = Math.max(
@@ -582,6 +686,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
     playlistDefaultDuration,
     currentSlideMediaId,
     currentSlideDuration,
+    isSynchronizedGroup,
   ]);
 
   // Live Heartbeat Telemetry (sends real ping every 15s while screen is active)

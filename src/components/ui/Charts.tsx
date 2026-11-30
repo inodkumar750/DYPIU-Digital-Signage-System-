@@ -153,28 +153,29 @@ export const CampaignPerformanceChart: React.FC<{ data: PerformancePoint[] }> = 
     };
   }, [data, innerWidth, innerHeight, selectedMetric]);
 
-  // Smooth D3 transition on metric switch or data change
+  // Smooth D3 transition on metric switch or data change. Some browser builds
+  // load a D3 selection without the optional d3-transition extension; always
+  // keep the chart functional by falling back to an immediate path update.
   useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (linePathRef.current) {
-      const sel = d3.select(linePathRef.current);
-      if (prefersReduced) {
-        sel.attr('d', lineD);
+    const updatePath = (path: SVGPathElement | null, d: string) => {
+      if (!path) return;
+      const sel = d3.select(path);
+      // `transition` is supplied by D3's optional transition module. Do not
+      // let a stripped or cached bundle prevent the dashboard from rendering.
+      const canAnimate = typeof (sel as any).transition === 'function';
+      if (!prefersReduced && canAnimate) {
+        sel.transition().duration(320).ease(d3.easeCubicOut).attr('d', d);
       } else {
-        sel.transition().duration(320).ease(d3.easeCubicOut).attr('d', lineD);
+        sel.attr('d', d);
       }
-    }
-    if (areaPathRef.current) {
-      const sel = d3.select(areaPathRef.current);
-      if (prefersReduced) {
-        sel.attr('d', areaD);
-      } else {
-        sel.transition().duration(320).ease(d3.easeCubicOut).attr('d', areaD);
-      }
-    }
+    };
+
+    updatePath(linePathRef.current, lineD);
+    updatePath(areaPathRef.current, areaD);
   }, [lineD, areaD]);
 
   // Pointer scrubbing across D3 scale

@@ -27,6 +27,9 @@ router.post(
 
     const id = await withTx(async (conn) => {
       const grpId = b.id ? String(b.id).slice(0, 50) : newId('grp');
+      // Give every player time to receive the new group revision and preload
+      // media before they switch at the same server-clock instant.
+      const syncEpochMs = Date.now() + 5000;
       let playlistId = null;
       if (b.assignedPlaylistId) {
         const [p] = await conn.query('SELECT id FROM playlists WHERE id=?', [String(b.assignedPlaylistId)]);
@@ -38,11 +41,12 @@ router.post(
         if (found.length !== screenIds.length) throw badRequest('One or more selected screens no longer exist.');
       }
       await conn.query(
-        `INSERT INTO screen_groups (id, name, building, floor, description, assigned_playlist_id)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO screen_groups (id, name, building, floor, description, assigned_playlist_id, sync_epoch_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE name=VALUES(name), building=VALUES(building), floor=VALUES(floor),
-           description=VALUES(description), assigned_playlist_id=VALUES(assigned_playlist_id)`,
-        [grpId, name, building, floor, description, playlistId]
+           description=VALUES(description), assigned_playlist_id=VALUES(assigned_playlist_id),
+           sync_epoch_ms=VALUES(sync_epoch_ms)`,
+        [grpId, name, building, floor, description, playlistId, syncEpochMs]
       );
       await conn.query('DELETE FROM screen_group_items WHERE group_id=?', [grpId]);
       if (screenIds.length > 0) {

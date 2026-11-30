@@ -118,6 +118,7 @@ export async function listGroups() {
     description: g.description || '',
     screenIds: items.filter((it) => it.group_id === g.id).map((it) => it.screen_id),
     assignedPlaylistId: g.assigned_playlist_id,
+    syncEpochMs: Number(g.sync_epoch_ms) || 0,
   }));
 }
 

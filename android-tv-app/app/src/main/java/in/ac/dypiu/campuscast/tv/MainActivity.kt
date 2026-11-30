@@ -236,6 +236,30 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateAutoBootStatusLabel()
+        // The Home-key watcher is a foreground service; it dies when the app is updated or killed. Whenever DYPIU OS is on
+        // screen (a normal foreground start) make sure it is running again.
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_CONFIGURED, false) && prefs.getBoolean(KEY_AUTO_BOOT, true)) AutoLaunchService.start(this)
+    }
+
+    /** Shown by the Screen Mirroring entry: the TV's built-in cast has no screen, it is always ready to be cast to. */
+    fun showCastInfo() {
+        val name = try {
+            Settings.Global.getString(contentResolver, "device_name")
+        } catch (_: Exception) {
+            null
+        }?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Screen Mirroring")
+            .setMessage(
+                "This TV is ready to receive your screen (built-in Chromecast).\n\n" +
+                    "1. Connect your phone or laptop to the same Wi-Fi as this TV.\n" +
+                    "2. Tap Cast in Chrome, YouTube, Google Home or your phone's quick settings.\n" +
+                    "3. Choose \"$name\".\n\n" +
+                    "Press OK or Back to close."
+            )
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun updateAutoBootStatusLabel() {

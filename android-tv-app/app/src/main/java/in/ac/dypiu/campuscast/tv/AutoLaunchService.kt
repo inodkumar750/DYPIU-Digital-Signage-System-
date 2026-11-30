@@ -32,14 +32,26 @@ class AutoLaunchService : Service() {
         const val CHANNEL_ID = "campuscast_kiosk_channel"
         const val NOTIF_ID = 1001
 
-        fun start(context: Context) {
+        /** True when Android accepted the start. From a background broadcast (after an update) it may refuse. */
+        fun start(context: Context): Boolean {
             val intent = Intent(context, AutoLaunchService::class.java)
-            try {
+            return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun note(context: Context, s: String) {
+            try {
+                context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString(MainActivity.KEY_UPDATE_LOG, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + " " + s)
+                    .apply()
             } catch (_: Exception) {
             }
         }
@@ -89,6 +101,7 @@ class AutoLaunchService : Service() {
         // Google TV does not let an app own the HOME key. Instead, notice when a home screen comes to the front
         // (needs "usage access", granted once over adb) and bring DYPIU OS straight back.
         lastEventTs = System.currentTimeMillis()
+        note(this, if (hasUsageAccess()) "home watch running" else "home watch OFF: usage access not granted (adb shell appops set $packageName GET_USAGE_STATS allow)")
         homePoller = Executors.newSingleThreadScheduledExecutor().apply {
             scheduleWithFixedDelay({ checkHomeCapture() }, 3, 1, TimeUnit.SECONDS)
         }
@@ -100,6 +113,15 @@ class AutoLaunchService : Service() {
             }, 10, 15, TimeUnit.SECONDS)
         }
     }
+
+    private fun hasUsageAccess(): Boolean = try {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), packageName)
+        else
+            @Suppress("DEPRECATION") ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), packageName)
+        mode == android.app.AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) { true }
 
     private var homePoller: ScheduledExecutorService? = null
     private var lastEventTs = 0L
