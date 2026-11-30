@@ -37,6 +37,30 @@
         var q = window.location.search || '';
         var isTvMode = q.indexOf('tv=') !== -1 || q.indexOf('player') !== -1 || q.indexOf('kiosk=') !== -1 || q.indexOf('cast=') !== -1;
         if (!isTvMode) return;
+
+        // Reload by itself when a newer signage build is deployed (checked every minute), so TVs never run an old page.
+        (function () {
+          var current = null;
+          function check() {
+            try {
+              var x = new XMLHttpRequest();
+              x.open('GET', '/api/v1/device/app-version?t=' + new Date().getTime(), true);
+              x.timeout = 8000;
+              x.onreadystatechange = function () {
+                if (x.readyState !== 4 || x.status !== 200) return;
+                try {
+                  var b = JSON.parse(x.responseText).build;
+                  if (!b) return;
+                  if (current === null) current = b;
+                  else if (b !== current) window.location.reload();
+                } catch (e) {}
+              };
+              x.send();
+            } catch (e) {}
+          }
+          check();
+          setInterval(check, 60000);
+        })();
         document.documentElement.style.backgroundColor = '#0F051D';
         document.body.style.backgroundColor = '#0F051D';
 

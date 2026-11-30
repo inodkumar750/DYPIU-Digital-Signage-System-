@@ -98,6 +98,32 @@ function isNewer(a, b) {
   return false;
 }
 
+/* ── Build id of the TV pages ──
+ * TV players poll this and reload themselves when it changes, so a deployed signage update reaches every TV
+ * without a restart. It is a hash of the files that make up the player (cached by modification time). */
+let buildIdCache = { key: '', id: '' };
+function tvBuildId() {
+  const files = [
+    path.join(__dirname, '..', '..', 'dist', 'index.html'),
+    path.join(__dirname, '..', '..', 'public', 'tv-compat.html'),
+  ];
+  try {
+    const key = files.map((f) => (fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0)).join('|');
+    if (key !== buildIdCache.key) {
+      const h = crypto.createHash('sha1');
+      for (const f of files) if (fs.existsSync(f)) h.update(fs.readFileSync(f));
+      buildIdCache = { key, id: h.digest('hex').slice(0, 12) };
+    }
+    return buildIdCache.id;
+  } catch {
+    return '';
+  }
+}
+router.get('/app-version', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, build: tvBuildId() });
+});
+
 router.get('/webos-update', (req, res) => {
   const meta = webosMeta();
   const ipk = ipkInfo();

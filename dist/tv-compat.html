@@ -586,6 +586,30 @@
         });
       }
 
+      // Reload by itself when a newer signage build is deployed (checked every minute).
+      (function () {
+        var current = null;
+        function check() {
+          try {
+            var x = new XMLHttpRequest();
+            x.open('GET', apiBase + '/device/app-version?t=' + new Date().getTime(), true);
+            x.timeout = 8000;
+            x.onreadystatechange = function () {
+              if (x.readyState !== 4 || x.status !== 200) return;
+              try {
+                var b = JSON.parse(x.responseText).build;
+                if (!b) return;
+                if (current === null) current = b;
+                else if (b !== current) window.location.reload();
+              } catch (e) {}
+            };
+            x.send();
+          } catch (e) {}
+        }
+        check();
+        setInterval(check, 60000);
+      })();
+
       if (!screenId) {
         pairTick();
       } else {
