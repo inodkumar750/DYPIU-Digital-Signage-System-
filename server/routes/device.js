@@ -263,7 +263,6 @@ async function resolvePlayback(screen) {
   );
   const live = pickLiveCampaign(campaignRows, now);
   if (live) return { playlistId: live.playlist_id, source: 'campaign', campaign: live, now };
-  if (screen.assigned_playlist_id) return { playlistId: screen.assigned_playlist_id, source: 'screen', campaign: null, now };
   const [groupRows] = await pool.query(
     `SELECT sg.assigned_playlist_id FROM screen_groups sg
        JOIN screen_group_items sgi ON sgi.group_id = sg.id
@@ -271,6 +270,7 @@ async function resolvePlayback(screen) {
     [screen.id]
   );
   if (groupRows[0]) return { playlistId: groupRows[0].assigned_playlist_id, source: 'group', campaign: null, now };
+  if (screen.assigned_playlist_id) return { playlistId: screen.assigned_playlist_id, source: 'screen', campaign: null, now };
   return { playlistId: null, source: 'none', campaign: null, now };
 }
 

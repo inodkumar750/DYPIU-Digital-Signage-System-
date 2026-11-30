@@ -416,7 +416,9 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
     };
   }, [activeQrUrl]);
 
-  // Active Playlist resolution: active campaign takes priority, then direct screen playlist, then screen group default playlist
+  // Active Playlist resolution: campaigns take priority, then an assigned
+  // group playlist (which must keep every member on the shared clock), then a
+  // screen's individual fallback playlist.
   const groupDefaultPlaylistId = useMemo(() => {
     if (!activeScreen?.id) return null;
     const grp = currentGroups.find(
@@ -426,7 +428,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   }, [activeScreen?.id, currentGroups]);
 
   const effectivePlaylistId =
-    activeCampaign?.playlistId || activeScreen?.assignedPlaylistId || groupDefaultPlaylistId;
+    activeCampaign?.playlistId || groupDefaultPlaylistId || activeScreen?.assignedPlaylistId;
 
   // A group playlist has a persisted server-clock epoch. It also anchors
   // group-targeted campaigns, while individual non-group playlists continue
