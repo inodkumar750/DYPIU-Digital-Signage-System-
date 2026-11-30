@@ -128,6 +128,17 @@ const MIGRATIONS = [
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  {
+    id: '008_group_playback_clock',
+    async up(conn) {
+      // A common epoch lets all players derive the same playlist item from
+      // server time instead of starting independent per-TV timers.
+      await addColumn(conn, 'screen_groups', 'sync_epoch_ms', 'BIGINT NOT NULL DEFAULT 0');
+      await conn.query(
+        'UPDATE screen_groups SET sync_epoch_ms = UNIX_TIMESTAMP(updated_at) * 1000 WHERE sync_epoch_ms = 0'
+      );
+    },
+  },
 ];
 
 export async function runMigrations() {

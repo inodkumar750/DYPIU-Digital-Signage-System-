@@ -118,6 +118,8 @@ export interface ScreenGroup {
   description: string;
   screenIds: string[];
   assignedPlaylistId: string | null;
+  /** Shared server-clock anchor used by players in this group. */
+  syncEpochMs?: number;
 }
 
 export type PublishingStatus = 'Pending' | 'Publishing' | 'Published' | 'Failed';

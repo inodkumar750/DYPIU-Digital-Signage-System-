@@ -361,8 +361,12 @@ router.get(
     // Telemetry that changes every heartbeat must not invalidate the version.
     const stable = screens.map(({ lastSeen, lastHeartbeat, currentMediaId, storageUsedPct, ipAddress, connectionStatus, playbackError, ...rest }) => rest);
     const version = sha1({ stable, playlists, media, campaigns, groups, settings });
-    if (req.query.v === version) return res.json({ success: true, unchanged: true, version });
-    res.json({ success: true, version, data: { screens, playlists, media, campaigns, groups, settings } });
+    // The client uses this value (rather than its device clock) to calculate
+    // group slide boundaries. Return it even for unchanged feeds so clock
+    // offset remains fresh on devices with inaccurate system time.
+    const serverNowMs = Date.now();
+    if (req.query.v === version) return res.json({ success: true, unchanged: true, version, serverNowMs });
+    res.json({ success: true, version, serverNowMs, data: { screens, playlists, media, campaigns, groups, settings } });
   })
 );
 
