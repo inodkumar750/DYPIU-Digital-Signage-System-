@@ -33,7 +33,12 @@ apt-get install -y --no-install-recommends python3 bluez blueman || echo "WARNIN
 apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth >/dev/null 2>&1 || true
 # Settings tab controls: pactl (sound output + volume) and the Wi-Fi manager window. Both are optional.
 apt-get install -y --no-install-recommends pulseaudio-utils || echo "WARNING: pactl missing: sound output / volume controls will not work."
-apt-get install -y --no-install-recommends network-manager-gnome || echo "WARNING: Wi-Fi manager not installed: the Wi-Fi app will be missing."
+# The Wi-Fi manager window is a large download (about 100 packages) that can stall on a slow link, so it is a separate step:
+# after the install run:  sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 network-manager-gnome
+# (or set INSTALL_WIFI_APP=1 for this script). Wi-Fi can still be switched on/off from Settings meanwhile.
+if [ "${INSTALL_WIFI_APP:-0}" = "1" ]; then
+  apt-get install -y --no-install-recommends -o Acquire::Retries=5 -o Acquire::http::Timeout=30 network-manager-gnome || echo "WARNING: Wi-Fi manager not installed: the Wi-Fi app will be missing."
+fi
 # Dark look for the GTK apps (Bluetooth, Wi-Fi)
 apt-get install -y --no-install-recommends gnome-themes-extra >/dev/null 2>&1 || true
 systemctl enable --now bluetooth >/dev/null 2>&1 || true
