@@ -288,64 +288,151 @@ def system_op(op, arg):
 # ── Local network screen: works without the campus server, so Wi-Fi can always be fixed from the board ──
 OFFLINE_HTML = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DYPIU OS - Network</title>
+<title>DYPIU OS</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:#000;color:#fff;font:26px/1.35 system-ui,sans-serif}
-  body{padding:48px 64px;overflow:auto}
-  h1{margin:0 0 6px;font-size:44px;letter-spacing:.04em}
-  .sub{color:#d0d0d0;margin-bottom:24px}
-  .stat{display:flex;flex-wrap:wrap;gap:12px 36px;margin:18px 0 26px;padding:18px 24px;border:2px solid #3a3a3a;border-radius:18px}
-  .stat b{color:#fff}.ok{color:#7dff9b}.bad{color:#ff8a8a}
+  body{padding:40px 64px;overflow:auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:26px}
+  h1{margin:0;font-size:44px;letter-spacing:.06em}
+  #clock{font-size:44px;font-weight:600}
+  #date{color:#d0d0d0;font-size:22px;text-align:right}
+  nav{display:flex;gap:14px;margin-bottom:26px;flex-wrap:wrap}
+  nav button.on{background:#fff;color:#000}
+  .chip{display:inline-block;padding:8px 18px;border:2px solid #3a3a3a;border-radius:999px;font-size:21px;color:#d0d0d0;margin-bottom:26px}
+  .chip.ok{border-color:#7dff9b;color:#7dff9b}
   button,input{font:inherit;color:#fff;background:#000;border:2px solid #3a3a3a;border-radius:16px;padding:14px 22px}
   button{cursor:pointer;text-align:left}
   button:focus,input:focus,button:hover{outline:none;border-color:#fff;box-shadow:0 0 0 3px #fff}
-  .row{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:22px}
+  .tab{display:none}.tab.on{display:block}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px}
+  .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;height:190px;text-align:center;font-weight:600}
+  .tile svg{width:62px;height:62px;stroke:#fff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .card{padding:18px 24px;border:2px solid #3a3a3a;border-radius:18px;margin-bottom:20px}
+  .ok{color:#7dff9b}.bad{color:#ff8a8a}
+  .row{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:22px;align-items:center}
   #nets{display:flex;flex-direction:column;gap:12px;margin-bottom:22px}
   #nets button{display:flex;justify-content:space-between;gap:24px;width:100%}
   #nets .cur{border-color:#7dff9b}
   #pw{display:none;margin-bottom:22px}
   #pw input{width:min(520px,100%);margin-right:12px}
-  #msg{min-height:34px;margin-top:6px}
-  .hint{color:#aaa;font-size:20px;margin-top:20px}
+  #msg{min-height:34px}
+  .sub{color:#d0d0d0}.hint{color:#aaa;font-size:20px;margin-top:20px}
 </style></head><body>
-<h1>DYPIU OS - Network</h1>
-<div class="sub">The server cannot be reached, or you opened Wi-Fi from Settings. Pick a network below.</div>
-<div class="stat" id="stat">Checking...</div>
-<div class="row">
-  <button id="scan">Scan networks</button>
-  <button id="wifion" style="display:none">Turn Wi-Fi on</button>
-  <button id="back" style="display:none">Open DYPIU OS</button>
-</div>
-<div id="nets"></div>
-<div id="pw"><div id="pwlabel" style="margin-bottom:10px"></div>
-  <input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off">
-  <button id="show">Show</button> <button id="go">Connect</button> <button id="cancel">Cancel</button></div>
-<div id="msg"></div>
-<div class="hint">Keyboard: Up / Down moves, Enter selects. This page works without the server. Ethernet cable also works.</div>
+<header>
+  <h1>DYPIU OS</h1>
+  <div><div id="clock"></div><div id="date"></div></div>
+</header>
+<div class="chip" id="chip">Starting...</div>
+<nav>
+  <button id="nHome" class="on">Home</button>
+  <button id="nSound">Sound</button>
+  <button id="nNet">Network</button>
+  <button id="back" style="display:none">Open full DYPIU OS</button>
+</nav>
+
+<section class="tab on" id="tHome">
+  <div class="tiles" id="tiles"></div>
+  <div class="hint" id="homehint">NEXORA signage and events come back automatically when the campus network is available.</div>
+</section>
+
+<section class="tab" id="tSound">
+  <div class="card">Output: <b id="sOut">-</b> &nbsp; Volume: <b id="sVol">-</b></div>
+  <div class="row">
+    <button id="vDn">Volume -</button><button id="vUp">Volume +</button><button id="vMute">Mute / unmute</button><button id="oNext">Change output</button>
+  </div>
+  <div class="hint">Output cycles through HDMI, the headphone jack and paired Bluetooth speakers.</div>
+</section>
+
+<section class="tab" id="tNet">
+  <div class="card" id="stat">Checking...</div>
+  <div class="row">
+    <button id="scan">Scan networks</button>
+    <button id="wifion" style="display:none">Turn Wi-Fi on</button>
+  </div>
+  <div id="nets"></div>
+  <div id="pw"><div id="pwlabel" style="margin-bottom:10px"></div>
+    <input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off">
+    <button id="show">Show</button> <button id="go">Connect</button> <button id="cancel">Cancel</button></div>
+  <div id="msg"></div>
+  <div class="hint">Keyboard: arrow keys move, Enter selects. An Ethernet cable also works.</div>
+</section>
+
 <script>
-var stay = /[?&]stay=1/.test(location.search), target = '', scanning = false, chosen = null, nets = [];
+var q = location.search, stay = /[?&]stay=1/.test(q), target = '', scanning = false, chosen = null, nets = [], serverUp = false, seenApps = false;
+var ICON = {
+  play: '<polygon points="8,5 19,12 8,19"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
+  bluetooth: '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
+  wifi: '<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19" r="1"/>',
+  speaker: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6"/>',
+  net: '<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19" r="1"/>'
+};
 function $(i){return document.getElementById(i)}
+function esc(s){return String(s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function api(method, path, body, cb){
   var x = new XMLHttpRequest(); x.open(method, path, true); x.timeout = 60000;
   if (body) x.setRequestHeader('Content-Type', 'application/json');
   x.onreadystatechange = function(){ if (x.readyState !== 4) return; var j = null; try { j = JSON.parse(x.responseText); } catch(e){} cb(x.status, j); };
   x.send(body ? JSON.stringify(body) : null);
 }
-function esc(s){return String(s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function say(t, bad){ $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+function show(name){
+  ['Home','Sound','Net'].forEach(function(n){ $('t' + n).className = 'tab' + (n === name ? ' on' : ''); $('n' + n).className = n === name ? 'on' : ''; });
+  if (name === 'Net') { scan(); } if (name === 'Sound') { loadSound(); }
+}
+$('nHome').onclick = function(){ show('Home'); }; $('nSound').onclick = function(){ show('Sound'); }; $('nNet').onclick = function(){ show('Net'); };
+
+function tick(){
+  var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  $('clock').textContent = p(d.getHours()) + ':' + p(d.getMinutes());
+  $('date').textContent = d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+tick(); setInterval(tick, 15000);
+
+function drawTiles(apps){
+  var h = '';
+  apps.forEach(function(a){ h += '<button class="tile" data-id="' + esc(a.id) + '"><svg viewBox="0 0 24 24">' + (ICON[a.glyph] || ICON.globe) + '</svg>' + esc(a.title) + '</button>'; });
+  h += '<button class="tile" id="tSoundTile"><svg viewBox="0 0 24 24">' + ICON.speaker + '</svg>Sound</button>';
+  h += '<button class="tile" id="tNetTile"><svg viewBox="0 0 24 24">' + ICON.net + '</svg>Network</button>';
+  $('tiles').innerHTML = h;
+  var bs = $('tiles').querySelectorAll('button[data-id]');
+  for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){ var id = this.getAttribute('data-id'); api('POST', '/launch/' + encodeURIComponent(id), {}, function(){}); };
+  $('tSoundTile').onclick = function(){ show('Sound'); }; $('tNetTile').onclick = function(){ show('Net'); };
+}
+function loadApps(){
+  api('GET', '/apps', null, function(st, j){ if (st === 200 && j && j.apps) { drawTiles(j.apps.filter(function(a){ return a.id !== 'wifi'; })); if (!seenApps) { seenApps = true; var f = $('tiles').querySelector('button'); if (f) f.focus(); } } });
+}
+
 function status(){
   api('GET', '/wifi/status', null, function(st, j){
-    if (st !== 200 || !j) { $('stat').innerHTML = '<span class="bad">The board helper did not answer.</span>'; return; }
-    target = j.target || '';
-    $('stat').innerHTML = '<span>Wi-Fi: <b>' + (j.wifi.on ? (j.wifi.ssid ? esc(j.wifi.ssid) : 'not connected') : 'off') + '</b></span>' +
-      '<span>Board address: <b>' + (j.ip ? esc(j.ip) : 'none') + '</b></span>' +
-      '<span>Server: <b class="' + (j.server ? 'ok' : 'bad') + '">' + (j.server ? 'reachable' : 'not reachable') + '</b></span>';
-    $('wifion').style.display = j.wifi.on ? 'none' : '';
-    $('back').style.display = (j.server && target) ? '' : 'none';
-    if (j.server && target && !stay) location.href = target;
+    if (st !== 200 || !j) { $('chip').textContent = 'Board helper not running'; $('chip').className = 'chip'; return; }
+    target = j.target || ''; serverUp = !!j.server;
+    var w = j.wifi || {};
+    $('chip').textContent = serverUp ? 'Online - opening DYPIU OS...' : ('Offline - waiting for the campus network' + (w.on ? (w.ssid ? ' (Wi-Fi: ' + w.ssid + ')' : ' (Wi-Fi not connected)') : ' (Wi-Fi is off)'));
+    $('chip').className = 'chip' + (serverUp ? ' ok' : '');
+    $('stat').innerHTML = '<span>Wi-Fi: <b>' + (w.on ? (w.ssid ? esc(w.ssid) : 'not connected') : 'off') + '</b></span> &nbsp; ' +
+      '<span>Board address: <b>' + (j.ip ? esc(j.ip) : 'none') + '</b></span> &nbsp; ' +
+      '<span>Server: <b class="' + (serverUp ? 'ok' : 'bad') + '">' + (serverUp ? 'reachable' : 'not reachable') + '</b></span>';
+    $('wifion').style.display = w.on ? 'none' : '';
+    $('back').style.display = (serverUp && target) ? '' : 'none';
+    if (serverUp && target && !stay) location.href = target;
   });
 }
+
+function loadSound(){
+  api('GET', '/system', null, function(st, j){
+    if (st !== 200 || !j || !j.audio) { $('sOut').textContent = 'not available'; return; }
+    var cur = null; j.audio.sinks.forEach(function(s){ if (s.default) cur = s; });
+    var d = cur ? String(cur.desc || cur.name) : '-';
+    $('sOut').textContent = /hdmi/i.test(d) ? 'HDMI' : (/bluez|bluetooth/i.test(cur ? cur.name + d : '') ? d.replace(/\s*[-(]\s*(A2DP|HSP|HFP).*$/i, '') : (/analog|headphone|stereo/i.test(d) ? 'Headphone jack' : d));
+    $('sVol').textContent = j.audio.mute ? 'Muted' : (j.audio.volume === null ? '-' : j.audio.volume + '%');
+  });
+}
+function sys(op, arg){ api('POST', '/system/' + op + (arg !== undefined ? '/' + arg : ''), {}, function(){ loadSound(); }); }
+$('vDn').onclick = function(){ sys('volume', -5); }; $('vUp').onclick = function(){ sys('volume', 5); };
+$('vMute').onclick = function(){ sys('mute'); }; $('oNext').onclick = function(){ sys('audio-next'); };
+
 function drawNets(){
   var h = '';
   nets.forEach(function(n, i){
@@ -362,7 +449,7 @@ function scan(){
     scanning = false;
     if (st !== 200 || !j) { say('Could not scan (is Wi-Fi switched off?)', true); return; }
     nets = j.networks || []; drawNets(); say(nets.length + ' network(s) found');
-    var f = $('nets').querySelector('button'); if (f) f.focus();
+    var f = $('nets').querySelector('button'); if (f && $('tNet').className.indexOf('on') > -1) f.focus();
   });
 }
 function choose(n){
@@ -387,12 +474,14 @@ $('show').onclick = function(){ var p = $('pass'); p.type = p.type === 'password
 $('pass').onkeydown = function(e){ if (e.key === 'Enter') connect(); };
 document.addEventListener('keydown', function(e){
   if (e.target && e.target.tagName === 'INPUT') return;
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  var fwd = e.key === 'ArrowDown' || e.key === 'ArrowRight', bwd = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
+  if (!fwd && !bwd) return;
   var all = Array.prototype.slice.call(document.querySelectorAll('button')).filter(function(b){ return b.offsetParent !== null; });
-  var i = all.indexOf(document.activeElement); i = e.key === 'ArrowDown' ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
+  var i = all.indexOf(document.activeElement); i = fwd ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
   if (all[i]) all[i].focus(); e.preventDefault();
 });
-status(); setInterval(status, 4000); scan();
+loadApps(); status(); setInterval(status, 4000); setInterval(loadApps, 30000);
+if (/[?&]tab=net/.test(q)) show('Net');
 </script></body></html>
 '''
 LOCAL_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
