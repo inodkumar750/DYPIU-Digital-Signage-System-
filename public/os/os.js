@@ -2,7 +2,7 @@
    served by the campus server, so a `git push` here changes every TV without reinstalling anything.
    ES5 only: older webOS browsers are in the fleet. */
 (function () {
-  var OS_UI_VERSION = '3.7';
+  var OS_UI_VERSION = '3.8';
   var LS = window.localStorage;
   function $(id) { return document.getElementById(id); }
   function lsGet(k, fb) { try { var v = LS.getItem(k); return v === null ? fb : v; } catch (e) { return fb; } }
@@ -61,7 +61,7 @@
   function savePrefs() { lsSet('dypiuos_prefs', JSON.stringify(prefs)); }
   function darkKey() { var t = prefs.dark || cfg.theme; for (var i = 0; i < DARKS.length; i++) if (DARKS[i][0] === t) return t; return 'navy'; }
   function modeKey() { return prefs.mode || (cfg.theme === 'light' ? 'light' : 'dark'); }
-  function themeKey() { return modeKey() === 'light' ? 'light' : darkKey(); }
+  function themeKey() { if (isPi) return 'black'; return modeKey() === 'light' ? 'light' : darkKey(); }
   function themeName() { var k = darkKey(); for (var i = 0; i < DARKS.length; i++) if (DARKS[i][0] === k) return DARKS[i][1]; return k; }
   function applyTheme() { document.body.className = document.body.className.replace(/\btheme-\w+/, '').replace(/\s+/g, ' ') + ' theme-' + themeKey(); }
   function cycleDark(dir) {
@@ -352,6 +352,7 @@
       { title: 'Notification tape', sub: 'Campus notices that scroll along the bottom of the screen', value: prefs.notices ? 'On' : 'Off', sw: prefs.notices, act: function () { toggleNotices(); }, adj: function () { toggleNotices(); } },
       { title: 'Staff tools', sub: isAndroid ? 'Re-pair, change server, restart, open Android settings' : 'Re-pair this TV, change the server address, restart', value: 'Open', act: function () { openStaff(); } }
     ];
+    if (isPi) rows = rows.filter(function (r) { return r.title !== 'Colour mode' && r.title !== 'Colour theme'; });
     return isPi ? piSettingRows(rows) : rows;
   }
   // ── Raspberry Pi board controls (sound output, volume, Wi-Fi, Bluetooth): the board helper answers via the loader ──
