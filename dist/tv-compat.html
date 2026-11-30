@@ -44,6 +44,18 @@
       justify-content: center;
       z-index: 2;
     }
+    /* Software blur backdrop: a tiny downscaled copy is drawn upscaled into a
+       canvas, so the blur comes from pixel averaging, not a GPU filter layer.
+       TVs (e.g. Google TV) whose GPU clips the CSS blur layer still show a
+       fully blurred backdrop from this canvas. */
+    #blurCanvas {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      z-index: 1;
+    }
     /* Blurred copy of the current image fills the letterbox area instead of a
        flat purple fill (scale(1.15) hides the soft blur edge; -webkit-filter
        covers old webOS/Tizen engines — without it this is just a cover image). */
@@ -189,6 +201,7 @@
 <body>
   <div id="app">
     <div id="stage">
+      <canvas id="blurCanvas"></canvas>
       <img id="blurBg" alt="" />
       <div id="blurVeil"></div>
       <div id="mediaWrap">
@@ -274,24 +287,71 @@
       var blurEl = document.getElementById('blurBg');
       var blurVeilEl = document.getElementById('blurVeil');
       var stageEl = document.getElementById('stage');
+      var blurCanvas = document.getElementById('blurCanvas');
+      var blurCanvasCtx = null;
+      try { blurCanvasCtx = blurCanvas ? blurCanvas.getContext('2d') : null; } catch (e) { blurCanvasCtx = null; }
+      var blurCanvasUrl = null;
+
+      // Software blur: shrink the picture to a postage stamp, then stretch it back
+      // to full size with smoothing. The blur comes from pixel averaging, so no
+      // GPU filter layer is involved and it cannot be clipped by a texture limit
+      // (that clipping is what left a sharp strip on some Google TVs).
+      function paintBlurCanvas(url) {
+        if (!blurCanvasCtx || !url) return;
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var cw = Math.min(960, Math.max(64, stageEl.clientWidth || window.innerWidth || 640));
+            var ch = Math.min(540, Math.max(48, stageEl.clientHeight || window.innerHeight || 360));
+            blurCanvas.width = cw;
+            blurCanvas.height = ch;
+            var iw = img.naturalWidth || 64, ih = img.naturalHeight || 36;
+            var tw = 32, th = Math.max(2, Math.round(tw * ch / cw));
+            var tiny = document.createElement('canvas');
+            tiny.width = tw; tiny.height = th;
+            var tctx = tiny.getContext('2d');
+            // cover-crop the source into the tiny canvas
+            var ir = iw / ih, cr = tw / th, sx = 0, sy = 0, sw = iw, sh = ih;
+            if (ir > cr) { sw = ih * cr; sx = (iw - sw) / 2; }
+            else { sh = iw / cr; sy = (ih - sh) / 2; }
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            blurCanvasCtx.imageSmoothingEnabled = true;
+            if ('webkitImageSmoothingEnabled' in blurCanvasCtx) blurCanvasCtx.webkitImageSmoothingEnabled = true;
+            blurCanvasCtx.clearRect(0, 0, cw, ch);
+            blurCanvasCtx.drawImage(tiny, 0, 0, tw, th, 0, 0, cw, ch);
+            blurCanvas.style.display = 'block';
+            blurCanvasUrl = url;
+          } catch (e) { /* CSS blur layer stays as the fallback */ }
+        };
+        img.onerror = function () { /* keep the cover base layer */ };
+        img.src = url;
+      }
 
       function setBackdrop(url) {
         // Base layer: the same image drawn plain with cover, directly as the stage
         // background. Some TVs (e.g. Google TV) clip the big blurred layer to a GPU
         // texture limit, which used to leave flat purple on one side; with this base
         // the letterbox always shows the image even where the blur layer fails.
+        // Under the CSS blur layer, a canvas draws a software-blurred copy so the
+        // letterbox is uniformly blurred even where the GPU clips the CSS blur.
         if (url) {
           stageEl.style.backgroundImage = 'url("' + url + '")';
           stageEl.style.backgroundSize = 'cover';
           stageEl.style.backgroundPosition = 'center';
+          paintBlurCanvas(url);
           if (blurEl.getAttribute('src') !== url) blurEl.setAttribute('src', url);
           blurEl.style.display = 'block';
           blurVeilEl.style.display = 'block';
         } else {
           stageEl.style.backgroundImage = 'none';
+          blurCanvasUrl = null;
+          if (blurCanvas) blurCanvas.style.display = 'none';
           blurEl.style.display = 'none';
           blurVeilEl.style.display = 'none';
         }
+      }
+      if (window.addEventListener) {
+        window.addEventListener('resize', function () { if (blurCanvasUrl) paintBlurCanvas(blurCanvasUrl); }, false);
       }
       var statusEl = document.getElementById('statusScreen');
       var statusTitle = document.getElementById('statusTitle');

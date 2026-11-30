@@ -25,6 +25,92 @@ import { Campaign, MediaAsset, Playlist, ScreenDevice, ScreenGroup } from '../ty
 import { API_BASE, formatMediaUrl, getAuthToken, getDeviceKey } from '../api/signageApi';
 import { resolveActiveCampaignForScreen } from '../utils/campaignSchedule';
 
+// Software blur backdrop: shrink the picture to a postage stamp, then stretch it
+// back to full size with smoothing — the blur comes from pixel averaging, so no
+// GPU filter layer is involved. TVs (e.g. Google TV) whose GPU clips the big CSS
+// blur layer to a texture limit (which left a sharp strip on one side) still get
+// a uniformly blurred letterbox from this canvas. The CSS blur img paints over
+// it and gives the nicer Gaussian wherever the GPU handles it fine.
+const StageBlurCanvas: React.FC<{ url: string }> = ({ url }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext('2d');
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) return;
+    let cancelled = false;
+    const paint = () => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        try {
+          const cw = Math.min(960, Math.max(64, canvas.clientWidth || 640));
+          const ch = Math.min(540, Math.max(48, canvas.clientHeight || 360));
+          canvas.width = cw;
+          canvas.height = ch;
+          const iw = img.naturalWidth || 64;
+          const ih = img.naturalHeight || 36;
+          const tw = 32;
+          const th = Math.max(2, Math.round((tw * ch) / cw));
+          const tiny = document.createElement('canvas');
+          tiny.width = tw;
+          tiny.height = th;
+          const tctx = tiny.getContext('2d');
+          if (!tctx) return;
+          // cover-crop the source into the tiny canvas
+          const ir = iw / ih;
+          const cr = tw / th;
+          let sx = 0;
+          let sy = 0;
+          let sw = iw;
+          let sh = ih;
+          if (ir > cr) {
+            sw = ih * cr;
+            sx = (iw - sw) / 2;
+          } else {
+            sh = iw / cr;
+            sy = (ih - sh) / 2;
+          }
+          tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+          ctx!.imageSmoothingEnabled = true;
+          ctx!.clearRect(0, 0, cw, ch);
+          ctx!.drawImage(tiny, 0, 0, tw, th, 0, 0, cw, ch);
+        } catch {
+          /* the CSS blur layer and the cover base stay as the fallback */
+        }
+      };
+      img.src = url;
+    };
+    paint();
+    window.addEventListener('resize', paint);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', paint);
+    };
+  }, [url]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+      }}
+    />
+  );
+};
+
 // Notification tape — the same admin-pushed campus notices that scroll along the
 // bottom of DYPIU OS. Isolated so its polling never re-renders the video player.
 type TapeNotice = { id: string | number; text: string; level?: string };
@@ -1295,6 +1381,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
         {/* Blurred copy of the image fills the letterbox instead of flat purple */}
         {!isActualVideo && imageSource && (
           <React.Fragment key={`bg-${media.id}`}>
+            <StageBlurCanvas url={imageSource} />
             <img
               src={imageSource}
               alt=""
