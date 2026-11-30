@@ -18,7 +18,8 @@ class BootReceiver : BroadcastReceiver() {
             val isConfigured = prefs.getBoolean(MainActivity.KEY_CONFIGURED, false)
 
             if (autoBoot && isConfigured) {
-                AutoLaunchService.start(context)
+                val started = AutoLaunchService.start(context)
+                if (!started) AutoLaunchService.note(context, "home watch not restarted after $action (Android blocked it); open DYPIU OS or restart the TV")
                 try {
                     val launchIntent = Intent(context, MainActivity::class.java).apply {
                         addFlags(

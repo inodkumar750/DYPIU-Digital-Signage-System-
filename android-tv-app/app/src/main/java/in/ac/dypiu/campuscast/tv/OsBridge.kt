@@ -53,11 +53,9 @@ class OsBridge(private val activity: MainActivity) {
 
     /** PNG bytes of an installed app's icon, or null. Called from WebView's network thread. */
     fun iconPng(pkg: String): ByteArray? {
+        if (pkg == CAST_ID) return castIconPng()
         return try {
-            val d = if (pkg == CAST_ID) {
-                val pk = mirrorPackage() ?: castIntent()?.resolveActivity(pm)?.packageName ?: "com.android.settings"
-                pm.getApplicationIcon(pk)
-            } else pm.getApplicationIcon(pkg)
+            val d = pm.getApplicationIcon(pkg)
             val size = 256
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
@@ -75,16 +73,30 @@ class OsBridge(private val activity: MainActivity) {
     // ── Screen Mirroring: Google TV has no launcher icon for it, so DYPIU OS lists a built-in entry ──
     private val CAST_ID = "dypiu.screen.mirroring"
 
-    /** The TV's own mirroring app (FastCast, Miracast, Screen Share...), best name match first. */
-    private fun mirrorPackage(): String? {
-        return try {
-            val apps = resolveApps()
-            for (pat in listOf("fastcast", "miracast", "screen ?mirror", "mirror", "screen ?shar", "\\bcast\\b")) {
-                val re = Regex(pat, RegexOption.IGNORE_CASE)
-                apps.firstOrNull { re.containsMatchIn(it.loadLabel(pm).toString()) }?.let { return it.activityInfo.packageName }
-            }
-            null
-        } catch (_: Exception) { null }
+    /** A simple "cast" icon (screen with signal arcs) drawn in code: the built-in cast feature has no launcher icon. */
+    private fun castIconPng(): ByteArray {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A73E8.toInt() }
+        c.drawRoundRect(android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), 48f, 48f, bg)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); style = android.graphics.Paint.Style.STROKE; strokeWidth = 14f
+            strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val path = android.graphics.Path().apply {      // screen outline, open at the bottom-left corner
+            moveTo(60f, 80f); lineTo(196f, 80f); lineTo(196f, 176f); lineTo(130f, 176f)
+        }
+        c.drawPath(path, p)
+        val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+        c.drawCircle(66f, 170f, 9f, fill)
+        for (r in listOf(38f, 68f)) {                    // signal arcs
+            c.drawArc(android.graphics.RectF(66f - r, 170f - r, 66f + r, 170f + r), 270f, 90f, false, p)
+        }
+        val bos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        bmp.recycle()
+        return bos.toByteArray()
     }
 
     /** Cast settings of the TV, only when it really has such a screen (never Wi-Fi or other unrelated settings). */
@@ -124,7 +136,14 @@ class OsBridge(private val activity: MainActivity) {
     fun launch(t: String, pkg: String) {
         if (!ok(t) || !Regex("^[A-Za-z0-9._]+$").matches(pkg)) return
         activity.runOnUiThread {
-            val intent = if (pkg == CAST_ID) (mirrorPackage()?.let { launchIntentFor(it) } ?: castIntent()) else launchIntentFor(pkg)
+            if (pkg == CAST_ID && castIntent() == null) {
+                // The TV's built-in cast (Chromecast built-in) is always listening and has no screen of its own,
+                // so show how to cast to this TV. Never hand over to a third-party app such as FastCast.
+                activity.showCastInfo()
+                activity.emit(JSONObject().put("event", "launchResult").put("id", pkg).put("ok", true).put("text", ""))
+                return@runOnUiThread
+            }
+            val intent = if (pkg == CAST_ID) castIntent() else launchIntentFor(pkg)
             var done = false
             if (intent != null) {
                 try {
