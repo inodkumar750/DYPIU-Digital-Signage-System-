@@ -25,6 +25,94 @@ import { Campaign, MediaAsset, Playlist, ScreenDevice, ScreenGroup } from '../ty
 import { API_BASE, formatMediaUrl, getAuthToken, getDeviceKey } from '../api/signageApi';
 import { resolveActiveCampaignForScreen } from '../utils/campaignSchedule';
 
+// Notification tape — the same admin-pushed campus notices that scroll along the
+// bottom of DYPIU OS. Isolated so its polling never re-renders the video player.
+type TapeNotice = { id: string | number; text: string; level?: string };
+const NoticeTape: React.FC<{ fallback: string; bold?: boolean }> = ({ fallback, bold }) => {
+  const [notices, setNotices] = useState<TapeNotice[]>([]);
+  const sigRef = useRef('');
+
+  useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/device/os-notifications?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const items: TapeNotice[] = Array.isArray(data?.items) ? data.items : [];
+        const sig = JSON.stringify(items);
+        if (!stopped && sig !== sigRef.current) {
+          sigRef.current = sig;
+          setNotices(items);
+        }
+      } catch {
+        // Offline: keep showing the last notices.
+      }
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const hasNotices = notices.length > 0;
+  const unit = hasNotices ? (
+    notices.map((n) => (
+      <span
+        key={n.id}
+        style={{ display: 'inline-flex', alignItems: 'center', fontSize: '18px', fontWeight: bold ? 700 : 500, color: n.level === 'urgent' ? '#c02020' : '#111111' }}
+      >
+        {(n.level === 'urgent' || n.level === 'important') && (
+          <span
+            style={{
+              fontSize: '12px', fontWeight: 700, letterSpacing: '1px', padding: '2px 8px', borderRadius: '5px',
+              marginRight: '10px', color: '#fff', background: n.level === 'urgent' ? '#d93636' : '#6b2d8f',
+            }}
+          >
+            {n.level === 'urgent' ? 'URGENT' : 'IMPORTANT'}
+          </span>
+        )}
+        {n.text}
+        <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#6b2d8f', margin: '0 40px' }} />
+      </span>
+    ))
+  ) : (
+    <span style={{ fontSize: '14px', fontWeight: bold ? 700 : 500, paddingRight: '64px' }}>{fallback}</span>
+  );
+  // Roughly 110px/s like the OS tape, never faster than 14s per loop.
+  const duration = hasNotices ? Math.max(14, Math.round(notices.reduce((s, n) => s + n.text.length * 14 + 120, 0) / 110)) : 30;
+
+  return (
+    <div style={{ flex: '1 1 0%', minWidth: 0, display: 'flex', alignItems: 'center', margin: '0 24px', height: '100%' }}>
+      {hasNotices && (
+        <span
+          style={{
+            flex: '0 0 auto', padding: '0 16px', lineHeight: '34px', fontSize: '14px', fontWeight: 700,
+            letterSpacing: '3px', background: '#6b2d8f', color: '#fff', borderRadius: '6px', marginRight: '16px',
+          }}
+        >
+          NOTICE
+        </span>
+      )}
+      <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative', height: '100%', display: 'flex', alignItems: 'center' }}>
+        <div
+          key={hasNotices ? 'n' : 'f'}
+          style={{
+            display: 'inline-flex', whiteSpace: 'nowrap', willChange: 'transform',
+            animation: `nexora-marquee ${duration}s linear infinite`,
+          }}
+        >
+          {/* Two identical halves: the marquee shifts by 50%, so the loop has no gap. */}
+          <span style={{ display: 'inline-flex' }}>{unit}</span>
+          <span style={{ display: 'inline-flex' }} aria-hidden="true">{unit}</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Isolated Clock Component to prevent re-rendering the slide rotation engine
 const LiveClock: React.FC = () => {
   const [time, setTime] = useState('');
@@ -1388,21 +1476,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
         </div>
 
         {/* Center: Live Scrolling Notice Ticker showing Active Playlist & Slide */}
-        <div
-          className="flex-1 max-w-2xl mx-8 overflow-hidden relative"
-          style={{ flex: '1 1 0%', maxWidth: '672px', marginLeft: '24px', marginRight: '24px', overflow: 'hidden' }}
-        >
-          <div
-            className="whitespace-nowrap inline-block animate-marquee text-xs text-black font-medium tracking-wide"
-            style={{ whiteSpace: 'nowrap', fontSize: '12px', color: '#111111', fontWeight: tvBarCfg.bold ? 700 : 500 }}
-          >
-            {/* Notice repeated twice; the marquee shifts the track by half its
-                width, so the second copy is already lined up when it restarts —
-                the loop runs continuously with no blank gap. */}
-            <span style={{ paddingRight: '64px' }}>{tickerMessage}</span>
-            <span style={{ paddingRight: '64px' }} aria-hidden="true">{tickerMessage}</span>
-          </div>
-        </div>
+        <NoticeTape fallback={tickerMessage} bold={tvBarCfg.bold} />
 
         {/* Right: Isolated Real-time Clock (hidden when "Show time" is off in TV Bar Notification Setting) */}
         {tvBarCfg.showTime !== false && <LiveClock />}
