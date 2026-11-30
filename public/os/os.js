@@ -2,7 +2,7 @@
    served by the campus server, so a `git push` here changes every TV without reinstalling anything.
    ES5 only: older webOS browsers are in the fleet. */
 (function () {
-  var OS_UI_VERSION = '3.5';
+  var OS_UI_VERSION = '3.6';
   var LS = window.localStorage;
   function $(id) { return document.getElementById(id); }
   function lsGet(k, fb) { try { var v = LS.getItem(k); return v === null ? fb : v; } catch (e) { return fb; } }
@@ -26,7 +26,8 @@
   // Android / Google TV: the loader passes ?platform=android. The app list comes from the device itself
   // (real installed apps, real icons) instead of apps.json, and the home row is the pinned apps that are installed.
   var isAndroid = params.platform === 'android';
-  // Raspberry Pi / PC board (pi.html): same screen, but there are no apps to launch, so the app rows are hidden
+  // Raspberry Pi / PC board (pi.html): the loader sends the apps its helper can start (YouTube, browser, Bluetooth) in an
+  // 'apps' event, like Android; with none (helper not installed) the app rows stay hidden
   var isPi = params.platform === 'pi';
   if (isAndroid || isPi) DEFAULT_CFG.apps = [];
   var cfg = DEFAULT_CFG;
@@ -38,6 +39,7 @@
     hdmi: '<path d="M4 8h16v6l-3 4H7l-3-4z"/><path d="M8 11h8"/>',
     tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
     cast: '<path d="M4 18a3 3 0 013 3M4 14a7 7 0 017 7M4 10a11 11 0 0111 11"/><path d="M4 6h16v13h-5"/>',
+    bluetooth: '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
     photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
     film: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M8 6l-2 4M13 6l-2 4M18 6l-2 4"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
@@ -107,7 +109,7 @@
     return it;
   }
   function loadCatalog() {
-    if (isAndroid) return;                       // the Android loader sends the installed apps ('apps' event)
+    if (isAndroid || isPi) return;               // the Android / Pi loader sends the apps ('apps' event)
     var x = new XMLHttpRequest();
     x.open('GET', 'apps.json', true); x.timeout = 8000;
     x.onreadystatechange = function () {
@@ -149,19 +151,23 @@
   }
   function rowInner(rowId) { var r = $(rowId); r.innerHTML = '<div class="inner"></div>'; return r.firstChild; }
   function homeApps() {
-    if (!isAndroid) return cfg.apps;
+    if (!isAndroid && !isPi) return cfg.apps;
     var have = {}, list;
     catalog.forEach(function (a) { have[a.id] = 1; });
     list = cfg.apps.filter(function (a) { return have[a.id]; });
-    if (!list.length) list = catalog.slice(0, 8).map(function (a) { return { id: a.id, label: a.title, icon: '' }; });
+    if (!list.length) list = catalog.slice(0, 8).map(function (a) { return { id: a.id, label: a.title, icon: a.glyph || '' }; });
     return list;
   }
   function renderApps() {
-    if (isPi) {                                  // a signage board has no apps to launch
+    if (isPi && !catalog.length) {               // no apps on this board (the helper is not installed): hide the app rows
       rowInner('rowApps'); appEls = []; gridEls = [];
       $('rowApps').style.display = 'none'; $('btnApps').style.display = 'none';
       var lbl = document.querySelector('#tabHome .rowlabel'); if (lbl) lbl.style.display = 'none';
       return;
+    }
+    if (isPi) {
+      $('rowApps').style.display = ''; $('btnApps').style.display = '';
+      var lbl2 = document.querySelector('#tabHome .rowlabel'); if (lbl2) lbl2.style.display = '';
     }
     var inner = rowInner('rowApps'); appEls = [];
     var pinned = homeApps();
@@ -174,7 +180,7 @@
     var g = $('grid'); g.innerHTML = ''; gridEls = [];
     var seen = {}, list = [];
     pinned.forEach(function (a) { seen[a.id] = 1; list.push({ id: a.id, title: a.label, glyph: a.icon }); });
-    catalog.forEach(function (a) { if (!seen[a.id]) { seen[a.id] = 1; list.push({ id: a.id, title: a.title, glyph: '' }); } });
+    catalog.forEach(function (a) { if (!seen[a.id]) { seen[a.id] = 1; list.push({ id: a.id, title: a.title, glyph: a.glyph || '' }); } });
     list.forEach(function (a) { var it = makeAppItem(a.id, a.title, a.glyph); g.appendChild(it); gridEls.push(it); });
     hookMouse();
     refocus();
@@ -393,7 +399,7 @@
 
   // ── Focus model: zones are tabs / hero / apps / campus (Home tab), tabs / egrid (Events), tabs / grid (Apps), tabs / settings ──
   var COLS = 6, ECOLS = 4;
-  function liveTabs() { return tabEls.filter(function (el) { var t = el.getAttribute('data-tab'); return !(t === 'events' && !prefs.events) && !(t === 'apps' && isPi); }); }
+  function liveTabs() { return tabEls.filter(function (el) { var t = el.getAttribute('data-tab'); return !(t === 'events' && !prefs.events) && !(t === 'apps' && isPi && !catalog.length); }); }
   function tabNames() { return liveTabs().map(function (el) { return el.getAttribute('data-tab'); }); }
   function zoneEls(z) { return z === 'tabs' ? liveTabs() : z === 'hero' ? heroEls : z === 'apps' ? appEls : z === 'campus' ? campusEls : z === 'egrid' ? egridEls : z === 'settings' ? settingEls : gridEls; }
   function zoneOrder() { return tab === 'home' ? ['tabs', 'hero', 'apps', 'campus'] : tab === 'events' ? ['tabs', 'egrid'] : tab === 'settings' ? ['tabs', 'settings'] : ['tabs', 'grid']; }
@@ -703,7 +709,12 @@
       var sig = JSON.stringify(m.list || []);
       if (sig !== appSig) {
         appSig = sig; catalog = []; hasIcon = {};
-        (m.list || []).forEach(function (a) { catalog.push({ id: a.id, title: a.title }); hasIcon[a.id] = 1; });
+        (m.list || []).forEach(function (a) { catalog.push({ id: a.id, title: a.title, glyph: a.glyph || '' }); if (!a.glyph) hasIcon[a.id] = 1; });
+        if (isPi) {                                                // show the Apps tab and button only when the board has apps
+          var has = catalog.length > 0;
+          tabEls.forEach(function (el) { if (el.getAttribute('data-tab') === 'apps') el.style.display = has ? '' : 'none'; });
+          heroEls = has ? [$('btnOpen'), $('btnApps')] : [$('btnOpen')];
+        }
         renderApps();
       }
     }

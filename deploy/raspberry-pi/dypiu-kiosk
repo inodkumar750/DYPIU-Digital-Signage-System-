@@ -17,6 +17,13 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
+# App helper (YouTube, browser, Bluetooth for the DYPIU OS Apps tab). It must run inside this cage session so the apps it
+# starts open on the same screen. Replace a stale copy left from a previous session.
+if command -v dypiu-helper >/dev/null 2>&1; then
+  pkill -f '/usr/local/bin/dypiu-helper' 2>/dev/null || true
+  setsid /usr/local/bin/dypiu-helper >/dev/null 2>&1 &
+fi
+
 PROFILE="$HOME/.config/dypiu-kiosk"
 mkdir -p "$PROFILE"
 # A power cut can leave Chromium thinking it crashed: clear that so no "restore pages" bubble appears

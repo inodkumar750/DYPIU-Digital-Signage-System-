@@ -4,7 +4,8 @@ The same DYPIU OS screen as the LG and Google TVs (home, campus events, notifica
 signage, on any screen you can reach over HDMI. The Pi runs Chromium full-screen on the campus server's
 `/os/pi.html`, so a push to the DYPIUOS repo updates every board — nothing to reinstall on the Pi.
 
-What differs from a TV: a signage board has no apps, so the Apps tab and app row are hidden. Everything else is identical.
+Apps: the board has an **Apps** tab with **YouTube**, **Web Browser** and **Bluetooth** (see "Apps" below). Everything
+else is identical to the TVs.
 
 ## What you need
 - Raspberry Pi 4 or 5 (2 GB RAM is enough; use 4 GB if the board plays a lot of video), a good power supply,
@@ -35,6 +36,20 @@ Logs: `journalctl -u dypiu-kiosk -f`.
 - To open the staff menu or settings: plug in a keyboard, press any key (home screen opens), then **Y** and the staff PIN
   (the PIN is set in the CMS, Control Center → DYPIU OS on the TVs). **Esc** goes back.
 - Notifications pushed from the CMS scroll along the bottom of the board, same as on the TVs.
+
+## Apps (YouTube, Web Browser, Bluetooth)
+The Apps tab lists what is installed on the board: YouTube and the browser use Chromium, Bluetooth uses `blueman-manager`
+(`setup-pi.sh` installs it with `bluez` and Bluetooth audio). A small helper (`/usr/local/bin/dypiu-helper`, started by the
+kiosk) opens them; it only listens on the Pi itself, only accepts requests from the campus server's page, and can only start
+these three apps.
+- Open: keyboard or mouse -> home screen -> Apps. Use the keyboard/mouse inside the app (arrow keys + Enter on the home screen).
+- **Close an app:** `Ctrl+W` in YouTube / the browser, or close the window in Bluetooth; DYPIU OS is underneath.
+  Every app also closes by itself after `APP_TIMEOUT_MIN` minutes (default 20, in `/etc/dypiu-kiosk.env`).
+- Bluetooth: pair a speaker, headphones, keyboard or remote there. The board needs a Bluetooth adapter (Pi 3/4/5 have one).
+- An app that is not installed is simply not listed. If the Apps tab is missing, check `journalctl -u dypiu-kiosk -f` and that
+  `/usr/local/bin/dypiu-helper` exists (re-run `setup-pi.sh`).
+- The browser and YouTube are for staff use: nothing blocks other sites. Keep the board physically supervised or leave the
+  Apps tab to boards that need it.
 
 ## Display tuning (LED boards)
 Edit `/boot/firmware/config.txt`, then reboot:

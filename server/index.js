@@ -116,6 +116,18 @@ app.use(
   })
 );
 
+// Raspberry Pi boards fetch their kiosk files here (install / "Check for updates" in DYPIU OS): GET /pi/<file>
+app.use(
+  '/pi',
+  express.static(path.join(__dirname, '..', 'deploy', 'raspberry-pi'), {
+    index: false,
+    dotfiles: 'ignore',
+    setHeaders(res) {
+      res.set('Cache-Control', 'no-cache');
+    },
+  })
+);
+
 app.use(express.static(publicDir, { index: false }));
 
 app.get('/api/health', async (req, res) => {

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""DYPIU OS helper for a Raspberry Pi board.
+
+The DYPIU OS home screen is a web page, and a web page cannot start programs. This small helper runs on the Pi
+(started by dypiu-kiosk, inside the same cage session) and starts a fixed list of apps when the OS screen asks:
+
+    YouTube      Chromium app window on youtube.com
+    Web Browser  Chromium window with an address bar
+    Bluetooth    blueman-manager (pair speakers, keyboards, remotes)
+
+Safety: it listens on 127.0.0.1 only, accepts requests only from the campus server's page (the Origin of
+SERVER_URL), and can only start the apps listed here by id - never an arbitrary command.
+An app is closed automatically after APP_TIMEOUT_MIN minutes (default 20) so an unattended board returns to signage.
+
+Settings come from /etc/dypiu-kiosk.env (SERVER_URL, CHROMIUM) plus optional:
+    APP_TIMEOUT_MIN=20   YOUTUBE_URL=https://www.youtube.com   BROWSER_URL=https://www.google.com
+    HELPER_PORT=8765     HELPER_DRY_RUN=1 (list and "launch" without starting anything: for testing)
+"""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+
+def load_env(path="/etc/dypiu-kiosk.env"):
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+load_env()
+
+PORT = int(os.environ.get("HELPER_PORT", "8765"))
+DRY = os.environ.get("HELPER_DRY_RUN") == "1"
+SERVER_URL = os.environ.get("SERVER_URL", "").rstrip("/")
+_u = urlparse(SERVER_URL)
+ORIGIN = f"{_u.scheme}://{_u.netloc}" if _u.scheme and _u.netloc else ""
+CHROMIUM = os.environ.get("CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser") or ""
+BLUEMAN = shutil.which("blueman-manager") or ""
+MINUTES = max(1, int(os.environ.get("APP_TIMEOUT_MIN", "20") or "20"))
+YOUTUBE_URL = os.environ.get("YOUTUBE_URL", "https://www.youtube.com")
+BROWSER_URL = os.environ.get("BROWSER_URL", "https://www.google.com")
+PROFILE = os.path.join(os.path.expanduser("~"), ".config", "dypiu-apps")
+UPDATE_LOG = "/tmp/dypiu-update.log"
+UPDATER = "/usr/local/sbin/dypiu-pi-update"
+
+
+def read_version():
+    try:
+        with open("/usr/local/share/dypiu-pi/VERSION", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "0"
+
+
+VERSION = read_version()
+
+
+def chromium(*extra):
+    return [
+        CHROMIUM, "--user-data-dir=" + PROFILE,
+        "--ozone-platform=wayland", "--enable-features=UseOzonePlatform",
+        "--no-first-run", "--noerrdialogs", "--disable-infobars", "--disable-session-crashed-bubble",
+        "--disable-translate", "--password-store=basic", "--autoplay-policy=no-user-gesture-required",
+        "--start-fullscreen",
+    ] + list(extra)
+
+
+# id -> (title, glyph used by the OS screen, program that must exist, command builder)
+APPS = {
+    "youtube": ("YouTube", "play", lambda: CHROMIUM, lambda: chromium("--app=" + YOUTUBE_URL)),
+    "browser": ("Web Browser", "globe", lambda: CHROMIUM, lambda: chromium(BROWSER_URL)),
+    "bluetooth": ("Bluetooth", "bluetooth", lambda: BLUEMAN, lambda: [BLUEMAN]),
+}
+
+_lock = threading.Lock()
+_proc = None
+_timer = None
+_upd = None  # the running / last update process
+
+
+def available():
+    return [
+        {"id": app_id, "title": title, "glyph": glyph}
+        for app_id, (title, glyph, need, _cmd) in APPS.items()
+        if DRY or need()
+    ]
+
+
+def stop_app():
+    global _proc, _timer
+    if _timer:
+        _timer.cancel()
+        _timer = None
+    if _proc and _proc.poll() is None:
+        try:
+            os.killpg(os.getpgid(_proc.pid), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            pass
+    _proc = None
+
+
+def launch(app_id):
+    global _proc, _timer
+    if app_id not in APPS:
+        return False, "unknown app"
+    title, _glyph, need, cmd = APPS[app_id]
+    if not DRY and not need():
+        return False, title + " is not installed on this board"
+    with _lock:
+        stop_app()
+        if DRY:
+            return True, ""
+        try:
+            _proc = subprocess.Popen(cmd(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            _proc = None
+            return False, str(e)
+        _timer = threading.Timer(MINUTES * 60, lambda: (_lock.acquire(), stop_app(), _lock.release()))
+        _timer.daemon = True
+        _timer.start()
+    return True, ""
+
+
+def start_update():
+    """Runs the root-owned updater (installed by setup-pi.sh, allowed through one sudoers rule). It downloads the new
+    kiosk files from the campus server and reinstalls them; the screen restarts itself when it is done."""
+    global _upd
+    if _upd and _upd.poll() is None:
+        return True, ""
+    if DRY:
+        return True, ""
+    if not os.path.exists(UPDATER):
+        return False, "updater is not installed: run the install command once on the board"
+    try:
+        log = open(UPDATE_LOG, "w", encoding="utf-8")
+        _upd = subprocess.Popen(["sudo", "-n", UPDATER], stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as e:
+        return False, str(e)
+    return True, ""
+
+
+def update_status():
+    running = bool(_upd) and _upd.poll() is None
+    code = None if (running or not _upd) else _upd.returncode
+    tail = ""
+    try:
+        with open(UPDATE_LOG, encoding="utf-8", errors="replace") as f:
+            tail = f.read()[-300:]
+    except OSError:
+        pass
+    return {"ok": True, "running": running, "code": code, "log": tail}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "dypiu-helper"
+
+    def log_message(self, *args):  # keep the journal quiet
+        pass
+
+    def _origin_ok(self):
+        origin = self.headers.get("Origin")
+        return origin is None or (ORIGIN != "" and origin == ORIGIN)
+
+    def _send(self, code, body=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else b""
+        self.send_response(code)
+        origin = self.headers.get("Origin")
+        if origin and origin == ORIGIN:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Cache-Control", "no-store")
+        if body is not None:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if data:
+            self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        if not self._origin_ok():
+            return self._send(403, {"ok": False})
+        self.send_response(204)
+        origin = self.headers.get("Origin")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        if not self._origin_ok():
+            return self._send(403, {"ok": False})
+        path = urlparse(self.path).path
+        if path == "/apps":
+            return self._send(200, {"ok": True, "apps": available(), "minutes": MINUTES, "version": VERSION})
+        if path == "/update/status":
+            return self._send(200, update_status())
+        if path == "/health":
+            return self._send(200, {"ok": True})
+        self._send(404, {"ok": False})
+
+    def do_POST(self):
+        # Browsers always send Origin on a cross-origin POST; a POST without it did not come from the campus page.
+        if self.headers.get("Origin") != ORIGIN or not ORIGIN:
+            return self._send(403, {"ok": False, "error": "forbidden"})
+        path = urlparse(self.path).path
+        if path.startswith("/launch/"):
+            ok, err = launch(path[len("/launch/"):])
+            return self._send(200 if ok else 400, {"ok": ok, "error": err})
+        if path == "/update":
+            ok, err = start_update()
+            return self._send(200 if ok else 400, {"ok": ok, "error": err})
+        if path == "/close":
+            with _lock:
+                stop_app()
+            return self._send(200, {"ok": True})
+        self._send(404, {"ok": False})
+
+
+if __name__ == "__main__":
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        raise SystemExit(0)  # another helper already owns the port
+    srv.serve_forever()
