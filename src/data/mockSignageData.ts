@@ -22,23 +22,6 @@ export const IMG_LIBRARY = '/src/assets/images/media_library_notice_179545546212
 // Base count representing archived/departmental repository assets so total displays as 156 initially
 export const ARCHIVED_LIBRARY_OFFSET = 144;
 
-export const CAMPUS_BUILDINGS: string[] = [
-  'Building A',
-  'Building B',
-  'Building C',
-  'Building D',
-  'Building E',
-  'Building F',
-  'Building G',
-  'Building H',
-  'Building I',
-  'Building J',
-  'Building K',
-  'Building L',
-  'Building M',
-  'Student Hub',
-];
-
 export const CAMPUS_FLOORS: string[] = [
   'Ground Floor',
   'First Floor',
