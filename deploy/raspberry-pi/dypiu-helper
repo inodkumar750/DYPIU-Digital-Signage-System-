@@ -73,6 +73,9 @@ def read_version():
 VERSION = read_version()
 
 
+BACKEXT = None
+
+
 def chromium(*extra):
     return [
         CHROMIUM, "--user-data-dir=" + PROFILE,
@@ -80,7 +83,8 @@ def chromium(*extra):
         "--no-first-run", "--noerrdialogs", "--disable-infobars", "--disable-session-crashed-bubble",
         "--disable-translate", "--password-store=basic", "--autoplay-policy=no-user-gesture-required",
         "--start-fullscreen",
-    ] + (["--force-dark-mode", "--blink-settings=preferredColorScheme=1"] if DARK else []) + list(extra)
+    ] + (["--force-dark-mode", "--blink-settings=preferredColorScheme=1"] if DARK else []) + (
+        ["--load-extension=" + BACKEXT] if BACKEXT else []) + list(extra)
 
 
 def app_env():
@@ -325,9 +329,11 @@ OFFLINE_HTML = r'''<!doctype html>
 </header>
 <div class="chip" id="chip">Starting...</div>
 <nav>
+  <button id="toOs" style="display:none">&#8592; Back to DYPIU OS</button>
   <button id="nHome" class="on">Home</button>
   <button id="nSound">Sound</button>
   <button id="nNet">Network</button>
+  <button id="nBT">Bluetooth</button>
   <button id="back" style="display:none">Open full DYPIU OS</button>
 </nav>
 
@@ -342,6 +348,16 @@ OFFLINE_HTML = r'''<!doctype html>
     <button id="vDn">Volume -</button><button id="vUp">Volume +</button><button id="vMute">Mute / unmute</button><button id="oNext">Change output</button>
   </div>
   <div class="hint">Output cycles through HDMI, the headphone jack and paired Bluetooth speakers.</div>
+  <div class="row"><button class="bk">&#8592; Back</button></div>
+</section>
+
+<section class="tab" id="tBT">
+  <div class="card" id="btStat">Checking...</div>
+  <div class="row"><button id="btScan">Scan for devices</button><button id="btOn" style="display:none">Turn Bluetooth on</button></div>
+  <div id="btList"></div>
+  <div id="btMsg" style="min-height:34px"></div>
+  <div class="hint">Put the speaker or headphones in pairing mode, scan, then select it. Select a connected device to disconnect.</div>
+  <div class="row"><button class="bk">&#8592; Back</button></div>
 </section>
 
 <section class="tab" id="tNet">
@@ -356,6 +372,7 @@ OFFLINE_HTML = r'''<!doctype html>
     <button id="show">Show</button> <button id="go">Connect</button> <button id="cancel">Cancel</button></div>
   <div id="msg"></div>
   <div class="hint">Keyboard: arrow keys move, Enter selects. An Ethernet cable also works.</div>
+  <div class="row"><button class="bk">&#8592; Back</button></div>
 </section>
 
 <script>
@@ -378,10 +395,14 @@ function api(method, path, body, cb){
 }
 function say(t, bad){ $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
 function show(name){
-  ['Home','Sound','Net'].forEach(function(n){ $('t' + n).className = 'tab' + (n === name ? ' on' : ''); $('n' + n).className = n === name ? 'on' : ''; });
-  if (name === 'Net') { scan(); } if (name === 'Sound') { loadSound(); }
+  ['Home','Sound','Net','BT'].forEach(function(n){ $('t' + n).className = 'tab' + (n === name ? ' on' : ''); $('n' + n).className = n === name ? 'on' : ''; });
+  if (name === 'Net') { scan(); } if (name === 'Sound') { loadSound(); } if (name === 'BT') { btLoad(); }
+  var first = $('t' + name).querySelector('button'); if (first && name !== 'Net') first.focus();
 }
-$('nHome').onclick = function(){ show('Home'); }; $('nSound').onclick = function(){ show('Sound'); }; $('nNet').onclick = function(){ show('Net'); };
+$('nHome').onclick = function(){ show('Home'); }; $('nSound').onclick = function(){ show('Sound'); }; $('nNet').onclick = function(){ show('Net'); }; $('nBT').onclick = function(){ show('BT'); };
+Array.prototype.forEach.call(document.querySelectorAll('.bk'), function(b){ b.onclick = function(){ show('Home'); }; });
+$('toOs').onclick = function(){ if (target) location.href = target; else status(); };
+if (stay) $('toOs').style.display = '';
 
 function tick(){
   var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
@@ -392,13 +413,15 @@ tick(); setInterval(tick, 15000);
 
 function drawTiles(apps){
   var h = '';
+  apps = apps.filter(function(a){ return a.id !== 'bluetooth'; });
   apps.forEach(function(a){ h += '<button class="tile" data-id="' + esc(a.id) + '"><svg viewBox="0 0 24 24">' + (ICON[a.glyph] || ICON.globe) + '</svg>' + esc(a.title) + '</button>'; });
   h += '<button class="tile" id="tSoundTile"><svg viewBox="0 0 24 24">' + ICON.speaker + '</svg>Sound</button>';
+  h += '<button class="tile" id="tBTTile"><svg viewBox="0 0 24 24">' + ICON.bluetooth + '</svg>Bluetooth</button>';
   h += '<button class="tile" id="tNetTile"><svg viewBox="0 0 24 24">' + ICON.net + '</svg>Network</button>';
   $('tiles').innerHTML = h;
   var bs = $('tiles').querySelectorAll('button[data-id]');
   for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){ var id = this.getAttribute('data-id'); api('POST', '/launch/' + encodeURIComponent(id), {}, function(){}); };
-  $('tSoundTile').onclick = function(){ show('Sound'); }; $('tNetTile').onclick = function(){ show('Net'); };
+  $('tSoundTile').onclick = function(){ show('Sound'); }; $('tNetTile').onclick = function(){ show('Net'); }; $('tBTTile').onclick = function(){ show('BT'); };
 }
 function loadApps(){
   api('GET', '/apps', null, function(st, j){ if (st === 200 && j && j.apps) { drawTiles(j.apps.filter(function(a){ return a.id !== 'wifi'; })); if (!seenApps) { seenApps = true; var f = $('tiles').querySelector('button'); if (f) f.focus(); } } });
@@ -415,7 +438,7 @@ function status(){
       '<span>Board address: <b>' + (j.ip ? esc(j.ip) : 'none') + '</b></span> &nbsp; ' +
       '<span>Server: <b class="' + (serverUp ? 'ok' : 'bad') + '">' + (serverUp ? 'reachable' : 'not reachable') + '</b></span>';
     $('wifion').style.display = w.on ? 'none' : '';
-    $('back').style.display = (serverUp && target) ? '' : 'none';
+    $('back').style.display = (serverUp && target && !stay) ? '' : 'none';
     if (serverUp && target && !stay) location.href = target;
   });
 }
@@ -480,8 +503,42 @@ document.addEventListener('keydown', function(e){
   var i = all.indexOf(document.activeElement); i = fwd ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1);
   if (all[i]) all[i].focus(); e.preventDefault();
 });
+// ---- Bluetooth (pair / connect / disconnect without any other window) ----
+function btSay(t, bad){ $('btMsg').textContent = t; $('btMsg').className = bad ? 'bad' : ''; }
+function btDraw(j){
+  var b = j.bluetooth || {};
+  $('btStat').innerHTML = '<span>Bluetooth: <b>' + (b.on ? 'on' : 'off') + '</b></span>';
+  $('btOn').style.display = b.on ? 'none' : '';
+  var h = '';
+  (j.devices || []).forEach(function(d, i){
+    h += '<button data-i="' + i + '"' + (d.connected ? ' class="cur"' : '') + ' style="display:flex;justify-content:space-between;gap:24px;width:100%;margin-bottom:12px"><span>' + esc(d.name) +
+      '</span><span>' + (d.connected ? 'connected' : (d.paired ? 'paired' : 'new')) + '</span></button>';
+  });
+  $('btList').innerHTML = h || '<div class="sub" style="margin-bottom:16px">No devices yet. Choose Scan for devices.</div>';
+  var bs = $('btList').querySelectorAll('button');
+  for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){ btTap(j.devices[parseInt(this.getAttribute('data-i'), 10)]); };
+  btDevices = j.devices || [];
+}
+var btDevices = [], btBusy = false;
+function btLoad(){ api('GET', '/bt/list', null, function(st, j){ if (st === 200 && j) btDraw(j); else $('btStat').innerHTML = '<span class="bad">Bluetooth is not available on this board.</span>'; }); }
+function btScan(){
+  if (btBusy) return; btBusy = true; btSay('Scanning for 10 seconds...');
+  api('POST', '/bt/scan', {}, function(st, j){ btBusy = false; if (st === 200 && j) { btDraw(j); btSay((j.devices || []).length + ' device(s)'); } else btSay('Scan failed', true); });
+}
+function btTap(d){
+  if (btBusy || !d) return; btBusy = true;
+  btSay((d.connected ? 'Disconnecting ' : 'Connecting to ') + d.name + '...');
+  api('POST', d.connected ? '/bt/disconnect' : '/bt/connect', { mac: d.mac }, function(st, j){
+    btBusy = false;
+    if (st === 200 && j && j.ok) { btSay(d.connected ? 'Disconnected' : 'Connected to ' + d.name); } else btSay((j && j.error) || 'Could not connect. Is it in pairing mode?', true);
+    btLoad();
+  });
+}
+$('btScan').onclick = btScan;
+$('btOn').onclick = function(){ api('POST', '/system/bt-toggle', {}, function(){ btLoad(); }); };
+
 loadApps(); status(); setInterval(status, 4000); setInterval(loadApps, 30000);
-if (/[?&]tab=net/.test(q)) show('Net');
+if (/[?&]tab=net/.test(q)) show('Net'); else if (/[?&]tab=bt/.test(q)) show('BT');
 </script></body></html>
 '''
 LOCAL_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
@@ -566,6 +623,88 @@ def wifi_connect(ssid, password):
     return False, (msg[-1][:120] if msg else "Could not connect (wrong password?)")
 
 
+import re as _re
+MAC_RE = _re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+
+
+def bt_devices():
+    names = {}
+    for line in run(["bluetoothctl", "devices"])[1].splitlines():
+        p = line.split(" ", 2)
+        if len(p) == 3 and p[0] == "Device" and MAC_RE.match(p[1]):
+            names[p[1]] = p[2]
+
+    def macs(kind):
+        out = run(["bluetoothctl", "devices", kind])[1]
+        return {l.split(" ", 2)[1] for l in out.splitlines() if l.startswith("Device ")}
+    paired, conn = macs("Paired"), macs("Connected")
+    items = [{"mac": m, "name": n, "paired": m in paired, "connected": m in conn} for m, n in names.items()
+             if n.replace("-", ":").upper() != m.upper()]  # drop unnamed (the name is just the address)
+    return sorted(items, key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
+
+
+def bt_list_payload():
+    return {"ok": True, "bluetooth": bt_state() or {"on": False, "devices": []}, "devices": bt_devices()}
+
+
+def bt_scan():
+    if not shutil.which("bluetoothctl"):
+        return
+    run(["rfkill", "unblock", "bluetooth"])
+    run(["bluetoothctl", "power", "on"])
+    run(["bluetoothctl", "--timeout", "10", "scan", "on"], timeout=20)
+
+
+def bt_connect(mac):
+    if not MAC_RE.match(mac or ""):
+        return False, "Bad device address"
+    run(["bluetoothctl", "pair", mac], timeout=35)
+    run(["bluetoothctl", "trust", mac])
+    rc, out = run(["bluetoothctl", "connect", mac], timeout=25)
+    if rc == 0 and "successful" in out.lower():
+        return True, ""
+    return False, "Could not connect. Put the device in pairing mode and try again."
+
+
+def bt_disconnect(mac):
+    if not MAC_RE.match(mac or ""):
+        return False, "Bad device address"
+    run(["bluetoothctl", "disconnect", mac])
+    return True, ""
+
+
+# ── On-screen "Back to DYPIU OS" button inside YouTube / Web Browser (a tiny extension written at launch) ──
+BACK_MANIFEST = '''{"manifest_version":3,"name":"DYPIU back","version":"1.0","description":"Back to DYPIU OS button",
+"permissions":[],"host_permissions":["http://127.0.0.1:__PORT__/*"],
+"background":{"service_worker":"background.js"},
+"content_scripts":[{"matches":["<all_urls>"],"js":["content.js"],"run_at":"document_idle","all_frames":false}]}'''
+BACK_BG = '''chrome.runtime.onMessage.addListener(function (m) {
+  if (m === "back") fetch("http://127.0.0.1:__PORT__/close", { method: "POST" }).catch(function () {});
+});'''
+BACK_JS = '''(function () {
+  if (window.top !== window || document.getElementById("dypiu-back")) return;
+  var b = document.createElement("button");
+  b.id = "dypiu-back"; b.textContent = "\\u2190 DYPIU OS";
+  b.style.cssText = "position:fixed;top:8px;left:8px;z-index:2147483647;padding:10px 18px;font:600 20px system-ui,sans-serif;" +
+    "color:#fff;background:#000;border:2px solid #fff;border-radius:999px;cursor:pointer;opacity:.9";
+  b.onclick = function () { chrome.runtime.sendMessage("back"); };
+  (document.body || document.documentElement).appendChild(b);
+})();'''
+
+
+def back_extension_dir():
+    """Writes the back-button extension next to the browser profile; returns its folder (or None)."""
+    try:
+        d = os.path.join(PROFILE, "back-ext")
+        os.makedirs(d, exist_ok=True)
+        for name, text in (("manifest.json", BACK_MANIFEST), ("background.js", BACK_BG), ("content.js", BACK_JS)):
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write(text.replace("__PORT__", str(PORT)))
+        return d
+    except OSError:
+        return None
+
+
 def start_update():
     """Runs the root-owned updater (installed by setup-pi.sh, allowed through one sudoers rule). It downloads the new
     kiosk files from the campus server and reinstalls them; the screen restarts itself when it is done."""
@@ -604,7 +743,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _origin_ok(self):
         origin = self.headers.get("Origin")
-        return origin is None or origin in LOCAL_ORIGINS or (ORIGIN != "" and origin == ORIGIN)
+        return origin is None or origin in LOCAL_ORIGINS or (ORIGIN != "" and origin == ORIGIN) or (
+            origin.startswith("chrome-extension://") and self.command == "POST")
 
     def _send(self, code, body=None):
         data = json.dumps(body).encode("utf-8") if body is not None else b""
@@ -654,6 +794,8 @@ class Handler(BaseHTTPRequestHandler):
             st = system_state()
             return self._send(200, {"ok": True, "wifi": st["wifi"] or {"on": False, "ssid": ""}, "ip": st["ip"],
                                     "server": server_reachable(), "target": wifi_target()})
+        if path == "/bt/list":
+            return self._send(200, bt_list_payload())
         if path == "/wifi/scan":
             nets = wifi_scan()
             return self._send(200 if nets is not None else 500, {"ok": nets is not None, "networks": nets or []})
@@ -670,9 +812,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # Browsers always send Origin on a cross-origin POST; a POST without it did not come from the campus page.
         origin = self.headers.get("Origin")
-        if not origin or not (origin in LOCAL_ORIGINS or (ORIGIN and origin == ORIGIN)):
-            return self._send(403, {"ok": False, "error": "forbidden"})
         path = urlparse(self.path).path
+        ext_close = bool(origin) and origin.startswith("chrome-extension://") and path == "/close"
+        if not origin or not (ext_close or origin in LOCAL_ORIGINS or (ORIGIN and origin == ORIGIN)):
+            return self._send(403, {"ok": False, "error": "forbidden"})
+        if path == "/bt/scan":
+            bt_scan()
+            return self._send(200, bt_list_payload())
+        if path in ("/bt/connect", "/bt/disconnect"):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(min(n, 1024)) or b"{}")
+            except ValueError:
+                return self._send(400, {"ok": False, "error": "bad request"})
+            fn = bt_connect if path == "/bt/connect" else bt_disconnect
+            ok, err = fn(str(body.get("mac") or ""))
+            return self._send(200 if ok else 400, {"ok": ok, "error": err})
         if path == "/wifi/connect":
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -703,6 +858,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    BACKEXT = back_extension_dir()
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:

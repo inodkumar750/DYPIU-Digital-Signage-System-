@@ -27,7 +27,7 @@
   <div id="fb"><div><h1>DYPIU OS</h1><p id="fbMsg">Starting…</p></div></div>
 
   <script>
-    var LOADER_VERSION = 'pi-1.4';
+    var LOADER_VERSION = 'pi-1.5';
     var LS = window.localStorage;
     function $(id) { return document.getElementById(id); }
 
@@ -109,6 +109,8 @@
       });
     }
     function launchPi(id) {
+      if (id === 'bluetooth') { location.href = HELPER + '/offline?stay=1&tab=bt'; return; }
+      if (id === 'wifi') { location.href = HELPER + '/offline?stay=1&tab=net'; return; }
       xhr('POST', HELPER + '/launch/' + encodeURIComponent(id), function (st, j) {
         toOs({ event: 'launchResult', id: id, ok: st === 200 && !!(j && j.ok), text: (j && j.error) || 'the board helper is not running' });
       });
@@ -182,6 +184,7 @@
         if (m.cmd === 'os-ready') { osReady = true; clearTimeout(osTimer); clearTimeout(retryTimer); if (view === 'fallback') setView('os'); sendState(); loadPiApps(); }
         else if (m.cmd === 'getState') sendState();
         else if (m.cmd === 'launch') launchPi(m.id);
+        else if (m.cmd === 'btPage') location.href = HELPER + '/offline?stay=1&tab=bt';
         else if (m.cmd === 'wifiPage') location.href = HELPER + '/offline?stay=1&tab=net';
         else if (m.cmd === 'sys') piSys(m.op, m.arg);
         else if (m.cmd === 'checkUpdate') piCheckUpdate();
