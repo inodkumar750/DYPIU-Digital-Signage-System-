@@ -55,7 +55,7 @@ class OsBridge(private val activity: MainActivity) {
     fun iconPng(pkg: String): ByteArray? {
         return try {
             val d = if (pkg == CAST_ID) {
-                val pk = castIntent()?.resolveActivity(pm)?.packageName ?: "com.android.settings"
+                val pk = mirrorPackage() ?: castIntent()?.resolveActivity(pm)?.packageName ?: "com.android.settings"
                 pm.getApplicationIcon(pk)
             } else pm.getApplicationIcon(pkg)
             val size = 256
@@ -75,14 +75,22 @@ class OsBridge(private val activity: MainActivity) {
     // ── Screen Mirroring: Google TV has no launcher icon for it, so DYPIU OS lists a built-in entry ──
     private val CAST_ID = "dypiu.screen.mirroring"
 
-    private fun castIntents(): List<Intent> = listOf(
-        Intent("android.settings.CAST_SETTINGS"),
-        Intent("com.google.android.settings.CAST_SETTINGS"),
-        Intent(Settings.ACTION_WIFI_SETTINGS)   // last resort: something opens rather than nothing
-    )
+    /** The TV's own mirroring app (FastCast, Miracast, Screen Share...), best name match first. */
+    private fun mirrorPackage(): String? {
+        return try {
+            val apps = resolveApps()
+            for (pat in listOf("fastcast", "miracast", "screen ?mirror", "mirror", "screen ?shar", "\\bcast\\b")) {
+                val re = Regex(pat, RegexOption.IGNORE_CASE)
+                apps.firstOrNull { re.containsMatchIn(it.loadLabel(pm).toString()) }?.let { return it.activityInfo.packageName }
+            }
+            null
+        } catch (_: Exception) { null }
+    }
 
+    /** Cast settings of the TV, only when it really has such a screen (never Wi-Fi or other unrelated settings). */
     private fun castIntent(): Intent? =
-        castIntents().firstOrNull { it.resolveActivity(pm) != null }
+        listOf(Intent("android.settings.CAST_SETTINGS"), Intent("com.google.android.settings.CAST_SETTINGS"))
+            .firstOrNull { it.resolveActivity(pm) != null }
 
     private fun ok(t: String) = t == token
 
@@ -116,7 +124,7 @@ class OsBridge(private val activity: MainActivity) {
     fun launch(t: String, pkg: String) {
         if (!ok(t) || !Regex("^[A-Za-z0-9._]+$").matches(pkg)) return
         activity.runOnUiThread {
-            val intent = if (pkg == CAST_ID) castIntent() else launchIntentFor(pkg)
+            val intent = if (pkg == CAST_ID) (mirrorPackage()?.let { launchIntentFor(it) } ?: castIntent()) else launchIntentFor(pkg)
             var done = false
             if (intent != null) {
                 try {
