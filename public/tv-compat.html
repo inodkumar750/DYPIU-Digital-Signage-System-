@@ -100,8 +100,9 @@
     #footerBar {
       height: 60px;
       min-height: 60px;
-      background: #290044;
-      border-top: 1px solid rgba(138, 42, 120, 0.4);
+      background: #FFFFFF;
+      color: #111111;
+      border-top: 1px solid rgba(0, 0, 0, 0.12);
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -113,31 +114,39 @@
       flex-shrink: 0;
     }
     .brand { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
-    .badge {
-      width: 34px; height: 34px; border-radius: 8px;
-      background: #500071; border: 1px solid rgba(238,227,176,0.4);
-      color: #EEE3B0; font-weight: bold; font-size: 13px;
-      display: -webkit-flex; display: flex;
-      -webkit-align-items: center; align-items: center;
-      -webkit-justify-content: center; justify-content: center;
-      margin-right: 10px;
-    }
-    .uniTitle { font-size: 13px; font-weight: bold; color: #FFFFFF; }
-    .scrSub { font-size: 11px; color: #EEE3B0; opacity: 0.85; }
+    .badge { margin-right: 12px; }
+    .badge img { height: 46px; width: auto; object-fit: contain; display: block; }
+    .uniTitle { font-size: 13px; font-weight: bold; color: #111111; }
+    .scrSub { font-size: 11px; color: #555555; opacity: 1; }
     #tickerText {
       -webkit-flex: 1 1 0%;
       flex: 1 1 0%;
       margin: 0 18px;
       font-size: 12px;
-      color: #EEE3B0;
+      color: #111111;
       white-space: nowrap;
       overflow: hidden;
-      text-overflow: ellipsis;
-      text-align: center;
+    }
+    /* Continuous notice ticker: text repeated twice, track shifts by half its
+       own width so the loop is seamless (works on old webOS/Tizen engines). */
+    #tickerTrack {
+      display: inline-block;
+      white-space: nowrap;
+      -webkit-animation: tvMarquee 30s linear infinite;
+      animation: tvMarquee 30s linear infinite;
+    }
+    #tickerTrack b { font-weight: normal; padding-right: 48px; }
+    @-webkit-keyframes tvMarquee {
+      from { -webkit-transform: translateX(0); transform: translateX(0); }
+      to { -webkit-transform: translateX(-50%); transform: translateX(-50%); }
+    }
+    @keyframes tvMarquee {
+      from { -webkit-transform: translateX(0); transform: translateX(0); }
+      to { -webkit-transform: translateX(-50%); transform: translateX(-50%); }
     }
     #clockBox { text-align: right; flex-shrink: 0; }
-    #clockTime { font-size: 15px; font-weight: bold; font-family: monospace; color: #FFFFFF; }
-    #clockDate { font-size: 11px; color: #EEE3B0; opacity: 0.8; }
+    #clockTime { font-size: 15px; font-weight: bold; font-family: monospace; color: #111111; }
+    #clockDate { font-size: 11px; color: #555555; opacity: 1; }
     #msgBar {
       position: absolute; left: 0; right: 0; top: 0; z-index: 40; display: none;
       padding: 22px 36px; text-align: center; font-size: 34px; font-weight: bold; line-height: 1.3;
@@ -174,13 +183,13 @@
     </div>
     <div id="footerBar">
       <div class="brand">
-        <div class="badge">DYP</div>
+        <div class="badge"><img id="barLogo" src="/dypiu-logo-full.png" alt="D.Y. Patil International University logo" /></div>
         <div>
           <div class="uniTitle">D.Y. Patil International University</div>
           <div id="scrSub" class="scrSub">Campus Display</div>
         </div>
       </div>
-      <div id="tickerText">NEXORA — DYPIU Digital Signage Network</div>
+      <div id="tickerText"><span id="tickerTrack"><b id="tickerA">NEXORA — DYPIU Digital Signage Network</b><b id="tickerB" aria-hidden="true">NEXORA — DYPIU Digital Signage Network</b></span></div>
       <div id="clockBox">
         <div id="clockTime">--:--</div>
         <div id="clockDate"></div>
@@ -228,7 +237,12 @@
       var statusMsg = document.getElementById('statusMsg');
       var footerEl = document.getElementById('footerBar');
       var scrSubEl = document.getElementById('scrSub');
-      var tickerEl = document.getElementById('tickerText');
+      var tickerAEl = document.getElementById('tickerA');
+      var tickerBEl = document.getElementById('tickerB');
+      var barLogoEl = document.getElementById('barLogo');
+      var clockBoxEl = document.getElementById('clockBox');
+      // Bar overrides from the CMS (Notifications > TV Bar Notification Setting), delivered inside the manifest.
+      var tvBar = null;
       var clockTimeEl = document.getElementById('clockTime');
       var clockDateEl = document.getElementById('clockDate');
       var qrOverlayEl = document.getElementById('qrOverlay');
@@ -290,6 +304,22 @@
         statusMsg.textContent = msg;
       }
 
+      function setTickerText(slideTitle) {
+        var msg = (tvBar && tvBar.text)
+          ? tvBar.text
+          : (playlistName ? '[' + playlistName + '] — ' : '') + (slideTitle || 'CampusCast Media');
+        tickerAEl.textContent = msg;
+        tickerBEl.textContent = msg;
+        var fw = (tvBar && tvBar.bold) ? 'bold' : 'normal';
+        tickerAEl.style.fontWeight = fw;
+        tickerBEl.style.fontWeight = fw;
+      }
+
+      function applyBarConfig() {
+        barLogoEl.src = (tvBar && tvBar.logoDataUrl) ? tvBar.logoDataUrl : '/dypiu-logo-full.png';
+        clockBoxEl.style.display = (tvBar && tvBar.showTime === false) ? 'none' : '';
+      }
+
       function renderSlide() {
         if (slideTimer) {
           clearTimeout(slideTimer);
@@ -303,7 +333,7 @@
         currentMediaId = slide.mediaId || null;
 
         statusEl.style.display = 'none';
-        tickerEl.textContent = (playlistName ? '[' + playlistName + '] — ' : '') + (slide.title || 'CampusCast Media');
+        setTickerText(slide.title || 'CampusCast Media');
 
         var durationMs = Math.max(3, parseInt(slide.durationSeconds, 10) || 10) * 1000;
         var url = slide.downloadUrl || '';
@@ -374,6 +404,11 @@
           // Ticker visibility now travels inside the manifest (the settings endpoint is admin-only).
           var hideFromUrl = getParam('ticker') === '0' || getParam('hideTicker') === '1';
           footerEl.style.display = (!hideFromUrl && data.showTvTicker !== false) ? 'flex' : 'none';
+
+          // Apply the CMS bar overrides (custom text, bold, clock, logo) every poll.
+          tvBar = data.tvBar || null;
+          applyBarConfig();
+          if (tvBar && tvBar.text) setTickerText(null);
 
           if (data.screenName) {
             scrSubEl.textContent = data.screenName + ' · ' + (data.building || '') + ' (' + (data.floor || '') + ')';

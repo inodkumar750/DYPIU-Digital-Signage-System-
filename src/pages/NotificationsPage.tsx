@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, ImagePlus, MonitorPlay, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   createNoticeApi,
   deleteNoticeApi,
   getNotices,
+  getSettings,
   NoticeLevel,
+  saveSettingsApi,
   TvNotice,
   updateNoticeApi,
 } from '../api/signageApi';
@@ -127,6 +129,94 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ pushToast 
 
   const liveCount = items.filter((n) => whenText(n).live).length;
 
+  /* ── TV Bar Notification Setting (bottom bar on every TV) ── */
+  const [tvBar, setTvBar] = useState({ text: '', bold: false, showTime: true, logoDataUrl: '' });
+  const [tvBusy, setTvBusy] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    getSettings()
+      .then((s) => {
+        if (!alive) return;
+        const t = s?.tvBar || {};
+        setTvBar({ text: t.text || '', bold: !!t.bold, showTime: t.showTime !== false, logoDataUrl: t.logoDataUrl || '' });
+      })
+      .catch(() => {
+        /* the global handler already reports connectivity / auth problems */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /** Resize + compress the logo so the settings JSON stays under the server's 50 KB limit. */
+  const downscaleLogo = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        for (const w of [320, 240, 160]) {
+          const scale = Math.min(1, w / Math.max(1, img.naturalWidth));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) break;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let data = canvas.toDataURL('image/webp', 0.88);
+          if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.88);
+          if (data.length < 38000) return resolve(data);
+        }
+        reject(new Error('That image stays too big even after shrinking. Try a simpler or smaller logo.'));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Could not read that image file.'));
+      };
+      img.src = url;
+    });
+
+  const onLogoFile = async (file: File | undefined) => {
+    if (!file) return;
+    setLogoBusy(true);
+    try {
+      const dataUrl = await downscaleLogo(file);
+      setTvBar((t) => ({ ...t, logoDataUrl: dataUrl }));
+      pushToast('Logo ready. Press Save to send it to the TVs.', 'info');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not use that logo.', 'error');
+    } finally {
+      setLogoBusy(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    }
+  };
+
+  const saveTvBar = async () => {
+    setTvBusy(true);
+    try {
+      // The server replaces the whole settings blob, so refuse to save when we could not read the current one.
+      const fresh = await getSettings();
+      if (!fresh) throw new Error('Could not load the current settings. Nothing was changed — try again.');
+      await saveSettingsApi({
+        ...fresh,
+        tvBar: {
+          text: tvBar.text.trim(),
+          bold: tvBar.bold,
+          showTime: tvBar.showTime,
+          logoDataUrl: tvBar.logoDataUrl || undefined,
+        },
+      });
+      pushToast('TV bar settings saved. The TVs update within a minute.', 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not save the TV bar settings.', 'error');
+    } finally {
+      setTvBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -151,6 +241,89 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ pushToast 
           </button>
         </div>
       </div>
+
+      <section className="bg-white border border-[#E8E2EE] rounded-xl p-4 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-[#290044] flex items-center gap-2">
+            <MonitorPlay className="w-4 h-4 text-[#8A2A78]" /> TV Bar Notification Setting
+          </h2>
+          <p className="text-[11px] text-[#645573] mt-0.5">
+            Controls the white bar at the bottom of every TV: the scrolling text, its weight, the logo and the clock.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <label className="block space-y-1 lg:col-span-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#645573]">Bar text</span>
+            <input
+              type="text"
+              value={tvBar.text}
+              onChange={(e) => setTvBar({ ...tvBar, text: e.target.value })}
+              maxLength={200}
+              placeholder="Leave empty to show the automatic playlist / slide text"
+              className="w-full px-3 py-2 text-sm bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+            />
+            <span className="block text-[10px] text-[#645573]">
+              {tvBar.text.trim() ? 'This text scrolls on all TVs.' : 'Empty = the TVs keep showing the current playlist and slide text.'}
+            </span>
+          </label>
+
+          <div className="flex flex-wrap items-center gap-5 lg:justify-end">
+            <label className="flex items-center gap-2 text-xs font-medium text-[#290044] cursor-pointer" title="Scroll the bar text in bold">
+              <input
+                type="checkbox"
+                checked={tvBar.bold}
+                onChange={(e) => setTvBar({ ...tvBar, bold: e.target.checked })}
+                className="accent-[#500071] w-4 h-4"
+              />
+              <span className="font-bold">Bold text</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#290044] cursor-pointer" title="Show or hide the clock on the bar">
+              <input
+                type="checkbox"
+                checked={tvBar.showTime}
+                onChange={(e) => setTvBar({ ...tvBar, showTime: e.target.checked })}
+                className="accent-[#500071] w-4 h-4"
+              />
+              Show time
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-[#F1ECF6]">
+          <div className="w-24 h-12 rounded-lg border border-[#E8E2EE] bg-white flex items-center justify-center overflow-hidden shrink-0">
+            {tvBar.logoDataUrl ? (
+              <img src={tvBar.logoDataUrl} alt="TV bar logo preview" className="max-h-11 max-w-[88px] object-contain" />
+            ) : (
+              <img src="/dypiu-logo-full.png" alt="Default university logo" className="max-h-11 max-w-[88px] object-contain" />
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#645573]">Bar logo</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={logoInputRef} type="file" accept="image/*" onChange={(e) => onLogoFile(e.target.files?.[0])} className="text-xs text-[#645573] max-w-[220px]" disabled={logoBusy} />
+              <button
+                type="button"
+                onClick={() => setTvBar({ ...tvBar, logoDataUrl: '' })}
+                disabled={logoBusy || !tvBar.logoDataUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E8E2EE] bg-white text-xs font-medium text-[#645573] hover:border-[#8A2A78]/50 disabled:opacity-50"
+                title="Go back to the built-in university logo"
+              >
+                <ImagePlus className="w-3.5 h-3.5" /> Use default logo
+              </button>
+            </div>
+            <span className="text-[10px] text-[#645573]">Any image works — it is shrunk automatically so every TV loads it fast.</span>
+          </div>
+          <button
+            type="button"
+            disabled={tvBusy || logoBusy}
+            onClick={saveTvBar}
+            className="ml-auto inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#500071] text-white text-sm font-semibold hover:bg-[#8A2A78] disabled:opacity-60"
+          >
+            <Plus className="w-4 h-4" /> {tvBusy ? 'Saving…' : 'Save TV bar settings'}
+          </button>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <section className="bg-white border border-[#E8E2EE] rounded-xl p-4 space-y-4 xl:order-2">

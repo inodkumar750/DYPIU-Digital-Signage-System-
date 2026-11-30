@@ -112,6 +112,19 @@
   background: rgba(80, 0, 113, 0.36);
 }
 
+/* TV ticker: continuous right-to-left marquee.
+   The track holds the notice text twice, so shifting it by half its width
+   (translateX(-50%)) loops seamlessly with no blank gap. */
+@keyframes nexora-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  animation: nexora-marquee 30s linear infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -182,6 +182,17 @@ export interface UniversitySettings {
   defaultImageDurationSeconds: number;
   defaultTransition: 'Fade' | 'Slide' | 'Cut';
   showTvTicker?: boolean;
+  /** Bottom bar on the TV player, edited from Notifications → "TV Bar Notification Setting". */
+  tvBar?: {
+    /** Custom ticker text. Empty/undefined = show the automatic playlist/slide text. */
+    text?: string;
+    /** Render the ticker text in bold. */
+    bold?: boolean;
+    /** Show the clock on the right of the bar. Default true. */
+    showTime?: boolean;
+    /** Bar logo as a data URL (downscaled client-side). Undefined = built-in /dypiu-logo-full.png. */
+    logoDataUrl?: string;
+  };
   maxUploadSizeMb: number;
   autoTranscodeVideo: boolean;
   notifyOfflineMinutes: number;

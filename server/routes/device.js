@@ -289,13 +289,16 @@ router.get(
       ]);
     }
 
-    const showTvTicker = ((await getSettings()) || {}).showTvTicker !== false;
+    const settingsRow = (await getSettings()) || {};
+    const showTvTicker = settingsRow.showTvTicker !== false;
+    // Bar overrides edited in the CMS (Notifications → "TV Bar Notification Setting").
+    const tvBar = settingsRow.tvBar || null;
     let body;
     if (!screen.is_active) {
-      body = { success: true, screenId, isActive: false, showTvTicker, standbyMessage: 'Screen in scheduled standby mode', playlist: null };
+      body = { success: true, screenId, isActive: false, showTvTicker, tvBar, standbyMessage: 'Screen in scheduled standby mode', playlist: null };
     } else {
       const play = await resolvePlayback(screen);
-      const base = { success: true, screenId, screenName: screen.name, building: screen.building, floor: screen.floor, isActive: true, showTvTicker };
+      const base = { success: true, screenId, screenName: screen.name, building: screen.building, floor: screen.floor, isActive: true, showTvTicker, tvBar };
       if (!play.playlistId) {
         body = { ...base, source: 'none', playlist: null };
       } else {

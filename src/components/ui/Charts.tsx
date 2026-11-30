@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
+// d3-selection's .transition() is added by d3-transition as a side effect; import it
+// explicitly or production tree-shaking drops it (RuntimeTypeError: t.transition is not a function).
+import 'd3-transition';
 
 export interface PerformancePoint {
   date?: string;

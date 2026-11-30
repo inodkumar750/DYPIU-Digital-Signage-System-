@@ -100,8 +100,9 @@
     #footerBar {
       height: 60px;
       min-height: 60px;
-      background: #290044;
-      border-top: 1px solid rgba(138, 42, 120, 0.4);
+      background: #FFFFFF;
+      color: #111111;
+      border-top: 1px solid rgba(0, 0, 0, 0.12);
       display: -webkit-flex;
       display: flex;
       -webkit-align-items: center;
@@ -113,31 +114,53 @@
       flex-shrink: 0;
     }
     .brand { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
-    .badge {
-      width: 34px; height: 34px; border-radius: 8px;
-      background: #500071; border: 1px solid rgba(238,227,176,0.4);
-      color: #EEE3B0; font-weight: bold; font-size: 13px;
-      display: -webkit-flex; display: flex;
-      -webkit-align-items: center; align-items: center;
-      -webkit-justify-content: center; justify-content: center;
-      margin-right: 10px;
-    }
-    .uniTitle { font-size: 13px; font-weight: bold; color: #FFFFFF; }
-    .scrSub { font-size: 11px; color: #EEE3B0; opacity: 0.85; }
+    .badge { margin-right: 12px; }
+    .badge img { height: 46px; width: auto; object-fit: contain; display: block; }
+    .uniTitle { font-size: 13px; font-weight: bold; color: #111111; }
+    .scrSub { font-size: 11px; color: #555555; opacity: 1; }
     #tickerText {
       -webkit-flex: 1 1 0%;
       flex: 1 1 0%;
       margin: 0 18px;
       font-size: 12px;
-      color: #EEE3B0;
+      color: #111111;
       white-space: nowrap;
       overflow: hidden;
-      text-overflow: ellipsis;
-      text-align: center;
+    }
+    /* Continuous notice ticker: text repeated twice, track shifts by half its
+       own width so the loop is seamless (works on old webOS/Tizen engines). */
+    #tickerTrack {
+      display: inline-block;
+      white-space: nowrap;
+      -webkit-animation: tvMarquee 30s linear infinite;
+      animation: tvMarquee 30s linear infinite;
+    }
+    #tickerTrack b { font-weight: normal; padding-right: 48px; }
+    @-webkit-keyframes tvMarquee {
+      from { -webkit-transform: translateX(0); transform: translateX(0); }
+      to { -webkit-transform: translateX(-50%); transform: translateX(-50%); }
+    }
+    @keyframes tvMarquee {
+      from { -webkit-transform: translateX(0); transform: translateX(0); }
+      to { -webkit-transform: translateX(-50%); transform: translateX(-50%); }
     }
     #clockBox { text-align: right; flex-shrink: 0; }
-    #clockTime { font-size: 15px; font-weight: bold; font-family: monospace; color: #FFFFFF; }
-    #clockDate { font-size: 11px; color: #EEE3B0; opacity: 0.8; }
+    #clockTime { font-size: 15px; font-weight: bold; font-family: monospace; color: #111111; }
+    #clockDate { font-size: 11px; color: #555555; opacity: 1; }
+    #msgBar {
+      position: absolute; left: 0; right: 0; top: 0; z-index: 40; display: none;
+      padding: 22px 36px; text-align: center; font-size: 34px; font-weight: bold; line-height: 1.3;
+      color: #FFFFFF; background: #1D4ED8;
+    }
+    #msgBar.urgent { background: #DC2626; }
+    #identOverlay {
+      position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; display: none;
+      -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;
+      -webkit-flex-direction: column; flex-direction: column; text-align: center;
+      background: rgba(26, 11, 46, 0.94); color: #EEE3B0;
+    }
+    #identName { font-size: 54px; font-weight: bold; }
+    #identId { font-size: 30px; margin-top: 14px; color: #FFFFFF; }
   </style>
 </head>
 <body>
@@ -151,6 +174,8 @@
         <div id="statusTitle">Connecting to NEXORA...</div>
         <div id="statusMsg">Loading DYPIU Digital Signage schedule...</div>
       </div>
+      <div id="msgBar"></div>
+      <div id="identOverlay"><div id="identName"></div><div id="identId"></div></div>
       <div id="qrOverlay">
         <img id="qrImg" alt="Campaign QR Code" />
         <div id="qrCaption">Scan QR Code</div>
@@ -158,13 +183,13 @@
     </div>
     <div id="footerBar">
       <div class="brand">
-        <div class="badge">DYP</div>
+        <div class="badge"><img id="barLogo" src="/dypiu-logo-full.png" alt="D.Y. Patil International University logo" /></div>
         <div>
           <div class="uniTitle">D.Y. Patil International University</div>
           <div id="scrSub" class="scrSub">Campus Display</div>
         </div>
       </div>
-      <div id="tickerText">NEXORA — DYPIU Digital Signage Network</div>
+      <div id="tickerText"><span id="tickerTrack"><b id="tickerA">NEXORA — DYPIU Digital Signage Network</b><b id="tickerB" aria-hidden="true">NEXORA — DYPIU Digital Signage Network</b></span></div>
       <div id="clockBox">
         <div id="clockTime">--:--</div>
         <div id="clockDate"></div>
@@ -186,10 +211,24 @@
         return '';
       }
 
-      var screenId = getParam('tv') || getParam('screenId') || getParam('screen') || 'DYPIU-STENDY';
-      // ── COLLEGE SERVER (fixed IP — no need to change daily) ──
-      var NEXORA_API = 'http://10.100.0.39:5000/api/v1';
-      var apiBase = NEXORA_API;
+      var screenId = getParam('tv') || getParam('screenId') || getParam('screen') || '';
+      var deviceKey = getParam('key') || '';
+      try {
+        if (deviceKey) window.localStorage.setItem('nexora_device_key', deviceKey);
+        else deviceKey = window.localStorage.getItem('nexora_device_key') || '';
+      } catch (e) {}
+      // Old TV apps open /tv?kiosk=1 with no screen id: remember the id once paired so reloads keep working.
+      try {
+        if (screenId) window.localStorage.setItem('nexora_screen_id', screenId);
+        else screenId = window.localStorage.getItem('nexora_screen_id') || '';
+      } catch (e) {}
+      var host = window.location.hostname || 'localhost';
+      var port = window.location.port;
+      // Served by the API itself (port 5000 / reverse proxy) -> same origin; dev server -> API on :5000.
+      var isDevPort = (port === '3000' || port === '5173' || port === '4173') && window.location.protocol !== 'https:';
+      var apiBase = isDevPort
+        ? 'http://' + host + ':5000/api/v1'
+        : window.location.origin + '/api/v1';
 
       var imgEl = document.getElementById('imgPlayer');
       var vidEl = document.getElementById('vidPlayer');
@@ -198,7 +237,12 @@
       var statusMsg = document.getElementById('statusMsg');
       var footerEl = document.getElementById('footerBar');
       var scrSubEl = document.getElementById('scrSub');
-      var tickerEl = document.getElementById('tickerText');
+      var tickerAEl = document.getElementById('tickerA');
+      var tickerBEl = document.getElementById('tickerB');
+      var barLogoEl = document.getElementById('barLogo');
+      var clockBoxEl = document.getElementById('clockBox');
+      // Bar overrides from the CMS (Notifications > TV Bar Notification Setting), delivered inside the manifest.
+      var tvBar = null;
       var clockTimeEl = document.getElementById('clockTime');
       var clockDateEl = document.getElementById('clockDate');
       var qrOverlayEl = document.getElementById('qrOverlay');
@@ -230,6 +274,7 @@
       function httpGetJson(url, cb) {
         var xhr = new XMLHttpRequest();
         xhr.open('GET', url, true);
+        if (deviceKey) xhr.setRequestHeader('X-Device-Key', deviceKey);
         xhr.timeout = 5000;
         xhr.onreadystatechange = function () {
           if (xhr.readyState === 4) {
@@ -259,6 +304,22 @@
         statusMsg.textContent = msg;
       }
 
+      function setTickerText(slideTitle) {
+        var msg = (tvBar && tvBar.text)
+          ? tvBar.text
+          : (playlistName ? '[' + playlistName + '] — ' : '') + (slideTitle || 'CampusCast Media');
+        tickerAEl.textContent = msg;
+        tickerBEl.textContent = msg;
+        var fw = (tvBar && tvBar.bold) ? 'bold' : 'normal';
+        tickerAEl.style.fontWeight = fw;
+        tickerBEl.style.fontWeight = fw;
+      }
+
+      function applyBarConfig() {
+        barLogoEl.src = (tvBar && tvBar.logoDataUrl) ? tvBar.logoDataUrl : '/dypiu-logo-full.png';
+        clockBoxEl.style.display = (tvBar && tvBar.showTime === false) ? 'none' : '';
+      }
+
       function renderSlide() {
         if (slideTimer) {
           clearTimeout(slideTimer);
@@ -272,7 +333,7 @@
         currentMediaId = slide.mediaId || null;
 
         statusEl.style.display = 'none';
-        tickerEl.textContent = (playlistName ? '[' + playlistName + '] — ' : '') + (slide.title || 'CampusCast Media');
+        setTickerText(slide.title || 'CampusCast Media');
 
         var durationMs = Math.max(3, parseInt(slide.durationSeconds, 10) || 10) * 1000;
         var url = slide.downloadUrl || '';
@@ -340,6 +401,15 @@
             return;
           }
 
+          // Ticker visibility now travels inside the manifest (the settings endpoint is admin-only).
+          var hideFromUrl = getParam('ticker') === '0' || getParam('hideTicker') === '1';
+          footerEl.style.display = (!hideFromUrl && data.showTvTicker !== false) ? 'flex' : 'none';
+
+          // Apply the CMS bar overrides (custom text, bold, clock, logo) every poll.
+          tvBar = data.tvBar || null;
+          applyBarConfig();
+          if (tvBar && tvBar.text) setTickerText(null);
+
           if (data.screenName) {
             scrSubEl.textContent = data.screenName + ' · ' + (data.building || '') + ' (' + (data.floor || '') + ')';
           }
@@ -393,31 +463,122 @@
           }
         });
 
-        httpGetJson(apiBase + '/settings', function (err, sRes) {
-          if (!err && sRes && sRes.success && sRes.data) {
-            var hideFromUrl = getParam('ticker') === '0' || getParam('hideTicker') === '1';
-            var show = !hideFromUrl && sRes.data.showTvTicker !== false;
-            footerEl.style.display = show ? 'flex' : 'none';
-          }
-        });
       }
+
+      // ── Remote control (commands arrive in the heartbeat response) ──
+      var msgBarEl = document.getElementById('msgBar');
+      var identEl = document.getElementById('identOverlay');
+      var pendingAcks = [];
+      var msgDeadline = 0;
+      var identDeadline = 0;
+
+      function handleCommands(list, serverNowMs) {
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          var p = c.payload || {};
+          // `until` is on the server clock; convert to "ms from now" so a wrong TV clock does not matter.
+          var remaining = p.until ? Math.max(0, p.until - serverNowMs) : 0;
+          if (c.command === 'reload') {
+            window.location.reload();
+            return;
+          } else if (c.command === 'identify') {
+            document.getElementById('identName').textContent = scrSubEl.textContent || 'NEXORA Display';
+            document.getElementById('identId').textContent = screenId;
+            identEl.style.display = 'flex';
+            identDeadline = new Date().getTime() + (remaining || 15000);
+          } else if (c.command === 'message') {
+            msgBarEl.textContent = p.text || '';
+            msgBarEl.className = p.style === 'urgent' ? 'urgent' : '';
+            msgBarEl.style.display = 'block';
+            msgDeadline = new Date().getTime() + (remaining || 60000);
+          } else if (c.command === 'clear_message') {
+            msgBarEl.style.display = 'none';
+            msgDeadline = 0;
+          }
+          pendingAcks.push(c.id);
+        }
+      }
+
+      setInterval(function () {
+        var now = new Date().getTime();
+        if (msgDeadline && now > msgDeadline) { msgBarEl.style.display = 'none'; msgDeadline = 0; }
+        if (identDeadline && now > identDeadline) { identEl.style.display = 'none'; identDeadline = 0; }
+      }, 1000);
 
       function sendHeartbeat() {
         var xhr = new XMLHttpRequest();
         xhr.open('POST', apiBase + '/device/' + encodeURIComponent(screenId) + '/heartbeat', true);
         xhr.setRequestHeader('Content-Type', 'application/json');
+        if (deviceKey) xhr.setRequestHeader('X-Device-Key', deviceKey);
+        var acks = pendingAcks.slice(0);
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4 || xhr.status !== 200) return;
+          try {
+            var r = JSON.parse(xhr.responseText);
+            pendingAcks = pendingAcks.filter(function (id) { return acks.indexOf(id) === -1; });
+            if (r.commands && r.commands.length) handleCommands(r.commands, Date.parse(r.timestamp) || new Date().getTime());
+          } catch (e) {}
+        };
         xhr.send(JSON.stringify({
           currentMediaId: currentMediaId,
-          storageUsedPct: 35,
-          playerAppVersion: 'v1.4.2-compat',
-          playbackError: null
+          playerAppVersion: 'compat-player',
+          playbackError: null,
+          ackCommands: acks
         }));
       }
 
-      pollManifest();
-      sendHeartbeat();
-      setInterval(pollManifest, 3000);
-      setInterval(sendHeartbeat, 15000);
+      // ── Pairing for TVs that do not know their screen yet (adopt the code in CMS > Control Center) ──
+      var pairCode = '';
+      function pairRequest(method, path, cb) {
+        var x = new XMLHttpRequest();
+        x.open(method, apiBase + path, true);
+        x.timeout = 8000;
+        x.onreadystatechange = function () {
+          if (x.readyState !== 4) return;
+          var j = null;
+          try { j = JSON.parse(x.responseText); } catch (e) {}
+          cb(x.status >= 200 && x.status < 300 ? j : null);
+        };
+        x.send(method === 'POST' ? '' : null);
+      }
+      function pairTick() {
+        if (screenId) return;
+        if (!pairCode) {
+          pairRequest('POST', '/device/pair/start', function (j) {
+            if (j && j.success && j.code) {
+              pairCode = j.code;
+              showStatus('Pair this TV: ' + pairCode, 'On a computer open the NEXORA CMS > Control Center > New TVs found on the network, name this TV and click Adopt TV.');
+            } else {
+              showStatus('Waiting for NEXORA Server...', 'Cannot reach ' + apiBase + '. Retrying...');
+            }
+            setTimeout(pairTick, 3000);
+          });
+          return;
+        }
+        pairRequest('GET', '/device/pair/status/' + encodeURIComponent(pairCode), function (j) {
+          if (j && j.state === 'paired' && j.screenId) {
+            screenId = j.screenId;
+            deviceKey = j.deviceKey || '';
+            try {
+              window.localStorage.setItem('nexora_screen_id', screenId);
+              window.localStorage.setItem('nexora_device_key', deviceKey);
+            } catch (e) {}
+            window.location.reload();
+            return;
+          }
+          if (j && j.state === 'expired') pairCode = '';
+          setTimeout(pairTick, 3000);
+        });
+      }
+
+      if (!screenId) {
+        pairTick();
+      } else {
+        pollManifest();
+        sendHeartbeat();
+        setInterval(pollManifest, 10000);
+        setInterval(sendHeartbeat, 10000);
+      }
     })();
   </script>
 </body>

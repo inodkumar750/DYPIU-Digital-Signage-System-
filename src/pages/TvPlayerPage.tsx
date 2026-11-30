@@ -62,14 +62,14 @@ const LiveClock: React.FC = () => {
     >
       <div>
         <div
-          className="text-base font-bold font-mono tracking-tight text-white leading-tight tabular-nums"
-          style={{ fontSize: '16px', fontWeight: 700, color: '#FFFFFF', fontFamily: 'monospace' }}
+          className="text-base font-bold font-mono tracking-tight text-black leading-tight tabular-nums"
+          style={{ fontSize: '16px', fontWeight: 700, color: '#111111', fontFamily: 'monospace' }}
         >
           {time}
         </div>
         <div
-          className="text-[11px] text-[#EEE3B0]/70 font-medium leading-tight"
-          style={{ fontSize: '11px', color: 'rgba(238, 227, 176, 0.75)', fontWeight: 500 }}
+          className="text-[11px] font-medium leading-tight"
+          style={{ fontSize: '11px', color: '#555555', fontWeight: 500 }}
         >
           {date}
         </div>
@@ -124,6 +124,8 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
     return showTvTicker;
   });
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
+  // Overrides for the bottom bar, edited in the CMS under Notifications → "TV Bar Notification Setting" (settings.tvBar).
+  const [tvBarCfg, setTvBarCfg] = useState<{ text?: string; bold?: boolean; showTime?: boolean; logoDataUrl?: string }>({});
   // When the page runs inside the DYPIU OS shell (webOS app), it reports to the shell and forwards remote keys.
   const embedded = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embedded') === '1';
   const tellShell = (event: string, extra: Record<string, unknown> = {}) => {
@@ -269,6 +271,10 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       if (Array.isArray(d.media)) setLiveMedia((prev) => same(prev, d.media!));
       if (Array.isArray(d.campaigns)) setLiveCampaigns((prev) => same(prev, d.campaigns!));
       if (Array.isArray(d.groups)) setLiveGroups((prev) => same(prev, d.groups!));
+      if (d.settings) {
+        // TV bar overrides always follow the server (not gated by the local ticker pause).
+        setTvBarCfg((prev) => same(prev, d.settings.tvBar || {}));
+      }
       if (d.settings && Date.now() >= tickerSyncPauseUntilRef.current) {
         const p = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         if (!p || (!p.has('ticker') && !p.has('hideTicker'))) {
@@ -802,6 +808,12 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   }
 
   const media = currentSlide.media;
+
+  // Bar text: a custom message from "TV Bar Notification Setting" wins; otherwise the live playlist/slide text.
+  const tvBarCustom = (tvBarCfg.text || '').trim();
+  const tickerMessage = tvBarCustom
+    ? `${tvBarCustom} •`
+    : `📢 [${assignedPlaylist?.name}] — ${media.title} • ${media.description || 'Welcome to D.Y. Patil International University Campus Network'} •`;
   const isVideoFileUrl = (url?: string | null) =>
     Boolean(url && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url.trim()));
   const isActualVideo = media.type === 'Video' && isVideoFileUrl(media.fileUrl);
@@ -1183,18 +1195,18 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       {/* Campus Signage Bottom Ticker Bar (Optional — controlled from TV Bar toggle or Settings) */}
       {liveShowTicker && (
       <footer
-        className="h-16 bg-[#290044] text-white flex items-center justify-between px-6 border-t border-[#8A2A78]/30 shrink-0 z-30"
+        className="h-16 bg-white text-black flex items-center justify-between px-6 border-t border-black/10 shrink-0 z-30"
         style={{
           height: '64px',
           minHeight: '64px',
-          backgroundColor: '#290044',
-          color: '#FFFFFF',
+          backgroundColor: '#FFFFFF',
+          color: '#111111',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           paddingLeft: '24px',
           paddingRight: '24px',
-          borderTop: '1px solid rgba(138, 42, 120, 0.35)',
+          borderTop: '1px solid rgba(0, 0, 0, 0.12)',
           flexShrink: 0,
           zIndex: 30,
         }}
@@ -1208,33 +1220,39 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
             type="button"
             onClick={handleLogoTap}
             title={isKioskMode ? 'Triple-tap to unlock Kiosk Controls' : 'D.Y. Patil International University'}
-            className="w-9 h-9 rounded-lg bg-[#500071] border border-[#EEE3B0]/40 flex items-center justify-center font-bold text-[#EEE3B0] text-sm cursor-default"
+            className="flex items-center justify-center cursor-default bg-transparent"
             style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              backgroundColor: '#500071',
-              border: '1px solid rgba(238, 227, 176, 0.4)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontWeight: 700,
-              color: '#EEE3B0',
-              fontSize: '14px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              padding: 0,
             }}
           >
-            DYP
+            <img
+              src={tvBarCfg.logoDataUrl || '/dypiu-logo-full.png'}
+              alt="D.Y. Patil International University logo"
+              draggable={false}
+              style={{
+                height: '52px',
+                width: 'auto',
+                objectFit: 'contain',
+                display: 'block',
+                pointerEvents: 'none',
+              }}
+            />
           </button>
           <div className="hidden sm:block">
             <p
-              className="font-bold text-sm tracking-tight font-display text-white leading-tight"
-              style={{ margin: 0, fontWeight: 700, fontSize: '14px', color: '#FFFFFF' }}
+              className="font-bold text-sm tracking-tight font-display leading-tight"
+              style={{ margin: 0, fontWeight: 700, fontSize: '14px', color: '#111111' }}
             >
               D.Y. Patil International University
             </p>
             <p
-              className="text-xs text-[#EEE3B0]/80 leading-tight"
-              style={{ margin: 0, fontSize: '12px', color: 'rgba(238, 227, 176, 0.85)' }}
+              className="text-xs leading-tight"
+              style={{ margin: 0, fontSize: '12px', color: '#555555' }}
             >
               {activeScreen?.name} · {activeScreen?.building} ({activeScreen?.floor})
             </p>
@@ -1247,15 +1265,19 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
           style={{ flex: '1 1 0%', maxWidth: '672px', marginLeft: '24px', marginRight: '24px', overflow: 'hidden' }}
         >
           <div
-            className="whitespace-nowrap inline-block animate-marquee text-xs text-[#EEE3B0] font-medium tracking-wide"
-            style={{ whiteSpace: 'nowrap', fontSize: '12px', color: '#EEE3B0', fontWeight: 500 }}
+            className="whitespace-nowrap inline-block animate-marquee text-xs text-black font-medium tracking-wide"
+            style={{ whiteSpace: 'nowrap', fontSize: '12px', color: '#111111', fontWeight: tvBarCfg.bold ? 700 : 500 }}
           >
-            📢 [{assignedPlaylist?.name}] — {media.title} • {media.description || 'Welcome to D.Y. Patil International University Campus Network'} •
+            {/* Notice repeated twice; the marquee shifts the track by half its
+                width, so the second copy is already lined up when it restarts —
+                the loop runs continuously with no blank gap. */}
+            <span style={{ paddingRight: '64px' }}>{tickerMessage}</span>
+            <span style={{ paddingRight: '64px' }} aria-hidden="true">{tickerMessage}</span>
           </div>
         </div>
 
-        {/* Right: Isolated Real-time Clock */}
-        <LiveClock />
+        {/* Right: Isolated Real-time Clock (hidden when "Show time" is off in TV Bar Notification Setting) */}
+        {tvBarCfg.showTime !== false && <LiveClock />}
       </footer>
       )}
     </div>
