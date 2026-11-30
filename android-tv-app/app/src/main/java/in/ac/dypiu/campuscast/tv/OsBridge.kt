@@ -84,10 +84,6 @@ class OsBridge(private val activity: MainActivity) {
     private fun castIntent(): Intent? =
         castIntents().firstOrNull { it.resolveActivity(pm) != null }
 
-    private fun hasMirroringApp(): Boolean = try {
-        resolveApps().any { Regex("mirror|cast|miracast|screen share", RegexOption.IGNORE_CASE).containsMatchIn(it.loadLabel(pm).toString()) }
-    } catch (_: Exception) { false }
-
     private fun ok(t: String) = t == token
 
     // ── JavaScript interface ──
@@ -110,7 +106,7 @@ class OsBridge(private val activity: MainActivity) {
             for (ri in resolveApps()) {
                 a.put(JSONObject().put("id", ri.activityInfo.packageName).put("title", ri.loadLabel(pm).toString()))
             }
-            if (!hasMirroringApp()) a.put(JSONObject().put("id", CAST_ID).put("title", "Screen Mirroring"))
+            a.put(JSONObject().put("id", CAST_ID).put("title", "Screen Mirroring"))
         } catch (_: Exception) {
         }
         return a.toString()
