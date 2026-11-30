@@ -273,13 +273,22 @@
       var vidEl = document.getElementById('vidPlayer');
       var blurEl = document.getElementById('blurBg');
       var blurVeilEl = document.getElementById('blurVeil');
+      var stageEl = document.getElementById('stage');
 
       function setBackdrop(url) {
+        // Base layer: the same image drawn plain with cover, directly as the stage
+        // background. Some TVs (e.g. Google TV) clip the big blurred layer to a GPU
+        // texture limit, which used to leave flat purple on one side; with this base
+        // the letterbox always shows the image even where the blur layer fails.
         if (url) {
+          stageEl.style.backgroundImage = 'url("' + url + '")';
+          stageEl.style.backgroundSize = 'cover';
+          stageEl.style.backgroundPosition = 'center';
           if (blurEl.getAttribute('src') !== url) blurEl.setAttribute('src', url);
           blurEl.style.display = 'block';
           blurVeilEl.style.display = 'block';
         } else {
+          stageEl.style.backgroundImage = 'none';
           blurEl.style.display = 'none';
           blurVeilEl.style.display = 'none';
         }

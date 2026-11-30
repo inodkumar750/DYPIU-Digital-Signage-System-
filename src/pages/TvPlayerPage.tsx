@@ -1280,6 +1280,16 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
           backgroundColor: '#0F051D',
           overflow: 'hidden',
           width: '100%',
+          // Base layer: the same image drawn plain with cover directly on the stage, so
+          // the letterbox still shows the image on TVs (e.g. Google TV) whose GPU clips
+          // the big blurred layer; where blur works it simply paints over this.
+          ...(!isActualVideo && imageSource
+            ? {
+                backgroundImage: `url("${imageSource}")`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : null),
         }}
       >
         {/* Blurred copy of the image fills the letterbox instead of flat purple */}
