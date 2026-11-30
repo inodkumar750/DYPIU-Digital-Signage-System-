@@ -37,6 +37,15 @@ Logs: `journalctl -u dypiu-kiosk -f`.
   (the PIN is set in the CMS, Control Center → DYPIU OS on the TVs). **Esc** goes back.
 - Notifications pushed from the CMS scroll along the bottom of the board, same as on the TVs.
 
+## Install or update from the SD card (no GitHub, no runner on the Pi)
+`dypiu-pi-install.sh` is one self-contained file with everything inside (apps helper, launcher, updater). Build it with
+`bash deploy/raspberry-pi/build-installer.sh` whenever this folder changes; the built file is committed.
+1. Copy `dypiu-pi-install.sh` to the SD card's boot drive (Windows shows it as **bootfs**).
+2. Put the card in the Pi, open a terminal (keyboard: `Ctrl+Alt+F2`) and run
+   `sudo bash /boot/firmware/dypiu-pi-install.sh` (older Raspberry Pi OS: `/boot/dypiu-pi-install.sh`).
+It keeps the paired screen and settings; the screen restarts when it is done. After this one install, DYPIU OS > Settings >
+Check for updates fetches later versions from the campus server (`/pi/`), so the card is not needed again.
+
 ## Apps (YouTube, Web Browser, Bluetooth)
 The Apps tab lists what is installed on the board: YouTube and the browser use Chromium, Bluetooth uses `blueman-manager`
 (`setup-pi.sh` installs it with `bluez` and Bluetooth audio). A small helper (`/usr/local/bin/dypiu-helper`, started by the
