@@ -104,6 +104,15 @@ class OsBridge(private val activity: MainActivity) {
         listOf(Intent("android.settings.CAST_SETTINGS"), Intent("com.google.android.settings.CAST_SETTINGS"))
             .firstOrNull { it.resolveActivity(pm) != null }
 
+    /** The TV's Settings app: its launcher icon can open a sub-page (e.g. Network) on some TVs, so open the main Settings. */
+    private fun isSettingsApp(pkg: String): Boolean {
+        if (pkg == "com.android.tv.settings" || pkg == "com.android.settings" || pkg == "com.google.android.tvsettings") return true
+        return try {
+            val label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().trim()
+            Regex("^(tv )?settings$", RegexOption.IGNORE_CASE).matches(label)
+        } catch (_: Exception) { false }
+    }
+
     private fun ok(t: String) = t == token
 
     // ── JavaScript interface ──
@@ -143,7 +152,11 @@ class OsBridge(private val activity: MainActivity) {
                 activity.emit(JSONObject().put("event", "launchResult").put("id", pkg).put("ok", true).put("text", ""))
                 return@runOnUiThread
             }
-            val intent = if (pkg == CAST_ID) castIntent() else launchIntentFor(pkg)
+            val intent = when {
+                pkg == CAST_ID -> castIntent()
+                isSettingsApp(pkg) -> Intent(Settings.ACTION_SETTINGS)
+                else -> launchIntentFor(pkg)
+            }
             var done = false
             if (intent != null) {
                 try {

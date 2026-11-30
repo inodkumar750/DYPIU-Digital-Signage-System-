@@ -138,15 +138,35 @@ class AutoLaunchService : Service() {
             val events = usm.queryEvents(lastEventTs + 1, System.currentTimeMillis())
             val e = UsageEvents.Event()
             var fg: String? = null
+            var fgClass: String? = null
             while (events.hasNextEvent()) {
                 events.getNextEvent(e)
-                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) { fg = e.packageName; lastEventTs = e.timeStamp }
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) { fg = e.packageName; fgClass = e.className; lastEventTs = e.timeStamp }
             }
-            if (fg == null || fg == lastForeground) return
-            lastForeground = fg
-            if (fg != packageName && isHomePackage(fg)) launchPlayer(this)
+            if (fg == null) return
+            val key = fg + "/" + (fgClass ?: "")
+            if (key == lastForeground) return
+            lastForeground = key
+            if (fg != packageName && isHomePackage(fg)) {
+                // Google TV opens its own quick-settings panel (long-press Home) from the same launcher package:
+                // only the real home screen is taken over, never those panels.
+                if (isHomeScreen(fg, fgClass)) {
+                    launchPlayer(this)
+                } else {
+                    note(this, "Google panel left open: " + key)
+                }
+            }
         } catch (_: Exception) {
         }
+    }
+
+    /** True when [cls] of the launcher [pkg] is its home screen (not a settings / quick-panel / profile screen of the same app). */
+    private fun isHomeScreen(pkg: String, cls: String?): Boolean {
+        if (cls.isNullOrEmpty()) return true
+        val homes = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+        if (homes.any { it.activityInfo?.packageName == pkg && it.activityInfo?.name == cls }) return true
+        if (Regex("setting|panel|quick|profile|overlay|dialog|account|search|notification", RegexOption.IGNORE_CASE).containsMatchIn(cls)) return false
+        return Regex("home|launcher", RegexOption.IGNORE_CASE).containsMatchIn(cls)
     }
 
     /** True when [pkg] offers a HOME screen (Google TV's launcher, the stock launcher...), other than this app. */
