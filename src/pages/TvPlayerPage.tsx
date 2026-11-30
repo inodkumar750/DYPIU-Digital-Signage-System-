@@ -541,16 +541,29 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
         const img = new Image();
         img.src = src;
       }
-      // Request video bytes/metadata before the common start time. The visible
-      // player still owns the decoder, so this is safe on constrained TVs.
-      if (media.type === 'Video' && src) {
-        const video = document.createElement('video');
-        video.preload = 'auto';
-        video.src = src;
-        video.load();
-      }
     });
   }, [slides]);
+
+  // Warm the HTTP cache with the NEXT video's bytes (a plain low-priority fetch,
+  // never a second <video>, so the TV's single hardware decoder stays free).
+  useEffect(() => {
+    if (slides.length < 2) return;
+    const next = slides[(currentSlideIndex + 1) % slides.length]?.media;
+    if (!next || next.type !== 'Video' || !next.fileUrl) return;
+    const url = formatMediaUrl(next.fileUrl);
+    if (!url) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      // Only the first few MB: enough for an instant start, cheap on bandwidth.
+      fetch(url, { headers: { Range: 'bytes=0-4194303' }, signal: controller.signal, cache: 'force-cache' })
+        .then((r) => r.arrayBuffer())
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [slides, currentSlideIndex]);
 
   // Derive the active slide from the shared epoch rather than the moment this
   // particular TV received an update. This is the core group synchronization
@@ -603,7 +616,8 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       const video = videoRef.current;
       if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
       const expected = syncPlaybackOffsetRef.current;
-      if (Math.abs(video.currentTime - expected) > 0.15) {
+      // Seeking causes a visible hitch, so only correct real drift.
+      if (Math.abs(video.currentTime - expected) > 0.5) {
         try {
           video.currentTime = Math.min(expected, Math.max(0, (video.duration || expected) - 0.05));
         } catch {
@@ -652,35 +666,40 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   const playlistDefaultDuration = assignedPlaylist?.defaultImageDuration;
   const currentSlideMediaId = currentSlide?.mediaId;
   const currentSlideDuration = currentSlide?.displayDurationSeconds;
+  const currentSlideIsVideo =
+    currentSlide?.media?.type === 'Video' &&
+    Boolean(currentSlide.media.fileUrl && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(currentSlide.media.fileUrl.trim()));
 
   // Slide Rotation Engine (only depends on primitives so 3s polling never resets the slide timer)
   useEffect(() => {
     if (isSynchronizedGroup) return;
     if (!isPlaying || slides.length === 0 || !currentSlideMediaId) return;
 
+    // Real video files advance on their own 'ended' event so they always play
+    // to the last frame. This timer is only a watchdog for a video that never
+    // starts (broken file / stalled decoder).
+    const isVideoSlide =
+      currentSlideIsVideo;
     const durationSec = Math.max(
       1,
       currentSlideDuration || playlistDefaultDuration || 10
     );
-    const durationMs = durationSec * 1000;
-    const tickInterval = 100;
-    let elapsed = 0;
+    const durationMs = isVideoSlide ? Math.max(durationSec * 1000, 20000) : durationSec * 1000;
 
-    setSlideProgress(0);
-
-    const timer = window.setInterval(() => {
-      elapsed += tickInterval;
-      setSlideProgress(Math.min(100, Math.round((elapsed / durationMs) * 100)));
-
-      if (elapsed >= durationMs) {
-        clearInterval(timer);
-        setCurrentSlideIndex((prev) => (prev + 1) % slides.length);
-        setSlideProgress(0);
+    // One timeout instead of a 100ms state-updating interval: no re-renders
+    // while the slide is on screen, so video playback is never starved.
+    const timer = window.setTimeout(() => {
+      if (isVideoSlide) {
+        const v = videoRef.current;
+        // Still actively playing past the watchdog? Let it finish.
+        if (v && !v.paused && !v.ended && v.currentTime > 0) return;
       }
-    }, tickInterval);
+      setCurrentSlideIndex((prev) => (prev + 1) % slides.length);
+    }, durationMs);
 
-    return () => clearInterval(timer);
+    return () => clearTimeout(timer);
   }, [
+    currentSlideIsVideo,
     currentSlideIndex,
     isPlaying,
     slides.length,
@@ -1200,21 +1219,21 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
               autoPlay
               muted={isMuted}
               playsInline
-              loop={Boolean(currentSlide.loopVideo)}
-              onLoadedData={(e) => {
-                if (isPlaying) {
+              loop={Boolean(currentSlide.loopVideo) || slides.length === 1}
+              disablePictureInPicture
+              controlsList="nodownload noremoteplayback nofullscreen"
+              onCanPlay={(e) => {
+                if (isPlaying && e.currentTarget.paused) {
                   e.currentTarget.play().catch(() => {});
                 }
               }}
-              onCanPlay={(e) => {
-                if (isPlaying) {
-                  e.currentTarget.play().catch(() => {});
-                }
+              onError={() => {
+                // Unplayable file: skip instead of freezing on a black frame.
+                if (slides.length > 1) setCurrentSlideIndex((prev) => (prev + 1) % slides.length);
               }}
               onEnded={() => {
                 if (!currentSlide.loopVideo && slides.length > 1) {
                   setCurrentSlideIndex((prev) => (prev + 1) % slides.length);
-                  setSlideProgress(0);
                 }
               }}
               className="w-full h-full max-w-full max-h-full object-contain"
@@ -1226,6 +1245,8 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
                 objectFit: 'contain',
                 display: 'block',
                 backgroundColor: '#000000',
+                transform: 'translateZ(0)',
+                willChange: 'transform',
               }}
             />
           ) : (
