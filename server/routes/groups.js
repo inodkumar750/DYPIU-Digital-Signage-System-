@@ -20,7 +20,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const b = req.body || {};
     const name = str(b.name, { field: 'Group name', max: 255, required: true });
-    const building = str(b.building, { max: 100, fallback: 'Building A' });
+    const building = str(b.building, { field: 'Building', max: 100, required: true });
     const floor = str(b.floor, { max: 100, fallback: 'Ground Floor' });
     const description = str(b.description, { max: 2000 });
     const screenIds = idList(b.screenIds, 'screenIds');

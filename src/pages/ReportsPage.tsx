@@ -43,7 +43,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   }));
 
   // Building uptime summary
-  const buildingBars = ['Building A', 'Building B', 'Student Hub'].map((b, idx) => {
+  const buildingBars = Array.from(new Set(screens.map((s) => s.building).filter(Boolean))).map((b, idx) => {
     const list = screens.filter((s) => s.building === b);
     const online = list.filter((s) => s.connectionStatus === 'Online').length;
     const pct = list.length > 0 ? Math.round((online / list.length) * 100) : 0;

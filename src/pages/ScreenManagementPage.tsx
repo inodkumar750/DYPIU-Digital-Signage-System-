@@ -21,7 +21,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { Campaign, MediaAsset, Playlist, ScreenDevice, ScreenGroup } from '../types/signage';
-import { CAMPUS_BUILDINGS, CAMPUS_FLOORS } from '../data/mockSignageData';
+import { CAMPUS_FLOORS } from '../data/mockSignageData';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { Modal } from '../components/ui/Modal';
 import { MediaThumbnail, formatDuration } from '../components/ui/MediaThumbnail';
@@ -80,7 +80,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   // Add / Edit Form fields
   const [formId, setFormId] = useState('');
   const [formName, setFormName] = useState('');
-  const [formBuilding, setFormBuilding] = useState('Building A');
+  const [formBuilding, setFormBuilding] = useState('');
   const [formFloor, setFormFloor] = useState('Ground Floor');
   const [formLocation, setFormLocation] = useState('');
   const [formDeviceType, setFormDeviceType] = useState('LG webOS 55" Commercial');
@@ -223,7 +223,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
     const nextNum = String(maxId + 1).padStart(3, '0');
     setFormId(`DYPIU-TV-${nextNum}`);
     setFormName('');
-    setFormBuilding('Building A');
+    setFormBuilding(screens[0]?.building || '');
     setFormFloor('Ground Floor');
     setFormLocation('');
     setFormDeviceType('LG webOS 55" Commercial');
@@ -246,14 +246,14 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
 
   const handleCreateScreen = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formId.trim() || !formName.trim()) {
-      setFormError('Screen ID and Screen Name are required.');
+    if (!formId.trim() || !formName.trim() || !formBuilding.trim()) {
+      setFormError('Screen ID, Screen Name, and Building are required.');
       return;
     }
     const created: ScreenDevice = {
       id: formId.trim().toUpperCase(),
       name: formName.trim(),
-      building: formBuilding,
+      building: formBuilding.trim(),
       floor: formFloor,
       location: formLocation.trim() || `${formBuilding} ${formFloor}`,
       deviceType: formDeviceType,
@@ -604,20 +604,16 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Building</label>
-              <select
+              <input
+                list="screen-building-options"
                 value={formBuilding}
                 onChange={(e) => setFormBuilding(e.target.value)}
+                placeholder="Type a new building or choose an existing one"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              >
-                {(CAMPUS_BUILDINGS.includes(formBuilding)
-                  ? CAMPUS_BUILDINGS
-                  : [...CAMPUS_BUILDINGS, formBuilding]
-                ).map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+              />
+              <datalist id="screen-building-options">
+                {buildings.filter((b) => b !== 'All').map((b) => <option key={b} value={b} />)}
+              </datalist>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Floor</label>

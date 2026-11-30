@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Building2, Edit3, Layers, Monitor, Plus, Trash2 } from 'lucide-react';
 import { Playlist, ScreenDevice, ScreenGroup } from '../types/signage';
-import { CAMPUS_BUILDINGS, CAMPUS_FLOORS } from '../data/mockSignageData';
+import { CAMPUS_FLOORS } from '../data/mockSignageData';
 import { Modal } from '../components/ui/Modal';
 
 interface ScreenGroupsPageProps {
@@ -24,19 +24,19 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
   const [editingGroup, setEditingGroup] = useState<ScreenGroup | null>(null);
 
   const [name, setName] = useState('');
-  const [building, setBuilding] = useState('Building A');
+  const [building, setBuilding] = useState('');
   const [floor, setFloor] = useState('Ground Floor');
   const [description, setDescription] = useState('');
   const [selectedScreenIds, setSelectedScreenIds] = useState<string[]>([]);
   const [assignedPlaylistId, setAssignedPlaylistId] = useState<string>('');
   const [error, setError] = useState('');
 
-  const buildings = ['All', ...Array.from(new Set(groups.map((g) => g.building)))];
+  const buildings = ['All', ...Array.from(new Set([...groups.map((g) => g.building), ...screens.map((s) => s.building)].filter(Boolean)))];
 
   const openCreate = () => {
     setEditingGroup(null);
     setName('');
-    setBuilding('Building A');
+    setBuilding(screens[0]?.building || groups[0]?.building || '');
     setFloor('Ground Floor');
     setDescription('');
     setSelectedScreenIds([]);
@@ -65,14 +65,14 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      setError('Group name is required.');
+    if (!name.trim() || !building.trim()) {
+      setError('Group name and building are required.');
       return;
     }
     const saved: ScreenGroup = {
       id: editingGroup ? editingGroup.id : `grp-${Date.now().toString().slice(-4)}`,
       name: name.trim(),
-      building,
+      building: building.trim(),
       floor,
       description: description.trim() || `${building} · ${floor} displays`,
       screenIds: selectedScreenIds,
@@ -238,20 +238,16 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Building</label>
-              <select
+              <input
+                list="group-building-options"
                 value={building}
                 onChange={(e) => setBuilding(e.target.value)}
+                placeholder="Type a new building or choose an existing one"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              >
-                {(CAMPUS_BUILDINGS.includes(building)
-                  ? CAMPUS_BUILDINGS
-                  : [...CAMPUS_BUILDINGS, building]
-                ).map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+              />
+              <datalist id="group-building-options">
+                {buildings.filter((b) => b !== 'All').map((b) => <option key={b} value={b} />)}
+              </datalist>
             </div>
 
             <div>

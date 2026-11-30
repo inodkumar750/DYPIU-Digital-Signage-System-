@@ -42,7 +42,7 @@ router.post(
         [
           id,
           name,
-          str(b.building, { max: 100, fallback: 'Building A' }),
+          str(b.building, { field: 'Building', max: 100, required: true }),
           str(b.floor, { max: 100, fallback: 'Ground Floor' }),
           str(b.location, { max: 255 }),
           str(b.deviceType, { max: 100, fallback: 'Smart TV' }),
@@ -172,7 +172,7 @@ router.post(
       [
         screenId,
         str(b.screenName, { max: 255, fallback: `TV Display ${screenId}` }),
-        str(b.building, { max: 100, fallback: 'Building A' }),
+        str(b.building, { max: 100, fallback: 'Unassigned building' }),
         str(b.floor, { max: 100, fallback: 'Ground Floor' }),
         str(b.location, { max: 255, fallback: 'Corridor' }),
         pairingCode,
