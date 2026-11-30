@@ -27,7 +27,7 @@
   <div id="fb"><div><h1>DYPIU OS</h1><p id="fbMsg">Starting…</p></div></div>
 
   <script>
-    var LOADER_VERSION = 'pi-1.1';
+    var LOADER_VERSION = 'pi-1.2';
     var LS = window.localStorage;
     function $(id) { return document.getElementById(id); }
 
@@ -113,6 +113,12 @@
         toOs({ event: 'launchResult', id: id, ok: st === 200 && !!(j && j.ok), text: (j && j.error) || 'the board helper is not running' });
       });
     }
+    // Settings tab controls (sound output, volume, Wi-Fi, Bluetooth): relayed to the helper, the answer goes back to the OS screen
+    function piSys(op, arg) {
+      var get = op === 'get';
+      var path = get ? '/system' : '/system/' + encodeURIComponent(op) + (arg !== undefined && arg !== null ? '/' + encodeURIComponent(arg) : '');
+      xhr(get ? 'GET' : 'POST', HELPER + path, function (st, j) { toOs({ event: 'system', data: (st === 200 && j && j.ok) ? j : null }); }, 9000);
+    }
     function verNewer(a, b) {
       var x = String(a).split('.'), y = String(b).split('.');
       for (var i = 0; i < 4; i++) { var p = parseInt(x[i], 10) || 0, q = parseInt(y[i], 10) || 0; if (p !== q) return p > q; }
@@ -165,6 +171,7 @@
         if (m.cmd === 'os-ready') { osReady = true; clearTimeout(osTimer); clearTimeout(retryTimer); if (view === 'fallback') setView('os'); sendState(); loadPiApps(); }
         else if (m.cmd === 'getState') sendState();
         else if (m.cmd === 'launch') launchPi(m.id);
+        else if (m.cmd === 'sys') piSys(m.op, m.arg);
         else if (m.cmd === 'checkUpdate') piCheckUpdate();
         else if (m.cmd === 'installUpdate') { if (piLatest) piInstallUpdate(); else piCheckUpdate(); }
         else if (m.cmd === 'signage') showSignage();

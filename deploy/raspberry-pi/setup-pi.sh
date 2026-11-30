@@ -31,6 +31,11 @@ echo "==> Installing the apps (Python helper, Bluetooth manager and Bluetooth au
 apt-get install -y --no-install-recommends python3 bluez blueman || echo "WARNING: could not install bluez/blueman: the Bluetooth app will be missing."
 # Bluetooth speakers / headphones: PipeWire's Bluetooth support (Raspberry Pi OS Desktop already has most of it)
 apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth >/dev/null 2>&1 || true
+# Settings tab controls: pactl (sound output + volume) and the Wi-Fi manager window. Both are optional.
+apt-get install -y --no-install-recommends pulseaudio-utils || echo "WARNING: pactl missing: sound output / volume controls will not work."
+apt-get install -y --no-install-recommends network-manager-gnome || echo "WARNING: Wi-Fi manager not installed: the Wi-Fi app will be missing."
+# Dark look for the GTK apps (Bluetooth, Wi-Fi)
+apt-get install -y --no-install-recommends gnome-themes-extra >/dev/null 2>&1 || true
 systemctl enable --now bluetooth >/dev/null 2>&1 || true
 usermod -aG bluetooth,audio,video "$KIOSK_USER" 2>/dev/null || true
 
@@ -46,11 +51,13 @@ CHROMIUM=$CHROMIUM
 EXTRA_FLAGS=
 # Apps tab: an opened app closes by itself after this many minutes, so an unattended board returns to signage
 APP_TIMEOUT_MIN=20
+# Apps open in dark mode (Chromium + GTK). DARK_MODE=0 turns it off
+DARK_MODE=1
 # YOUTUBE_URL=https://www.youtube.com
 # BROWSER_URL=https://www.google.com
 EOF
 # An update must not lose what was set by hand
-for key in EXTRA_FLAGS APP_TIMEOUT_MIN YOUTUBE_URL BROWSER_URL; do
+for key in EXTRA_FLAGS APP_TIMEOUT_MIN YOUTUBE_URL BROWSER_URL DARK_MODE; do
   line="$(printf '%s\n' "$OLD_ENV" | grep -E "^$key=" | tail -n1 || true)"
   if [ -n "$line" ]; then
     grep -vE "^#? ?$key=" /etc/dypiu-kiosk.env > /etc/dypiu-kiosk.env.new || true

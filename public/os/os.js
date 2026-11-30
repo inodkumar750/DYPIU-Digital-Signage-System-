@@ -2,7 +2,7 @@
    served by the campus server, so a `git push` here changes every TV without reinstalling anything.
    ES5 only: older webOS browsers are in the fleet. */
 (function () {
-  var OS_UI_VERSION = '3.6';
+  var OS_UI_VERSION = '3.7';
   var LS = window.localStorage;
   function $(id) { return document.getElementById(id); }
   function lsGet(k, fb) { try { var v = LS.getItem(k); return v === null ? fb : v; } catch (e) { return fb; } }
@@ -40,6 +40,7 @@
     tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
     cast: '<path d="M4 18a3 3 0 013 3M4 14a7 7 0 017 7M4 10a11 11 0 0111 11"/><path d="M4 6h16v13h-5"/>',
     bluetooth: '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
+    wifi: '<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19" r="1"/>',
     photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
     film: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M8 6l-2 4M13 6l-2 4M18 6l-2 4"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
@@ -343,7 +344,7 @@
   }
   function settingRows() {
     var avail = upd.state === 'available';
-    return [
+    var rows = [
       { title: avail ? 'Install update ' + upd.version : 'Check for updates', sub: updLines(), value: avail ? 'Install' : (upd.state === 'checking' || upd.state === 'installing' ? '…' : 'Check'), act: function () { doUpdate(); } },
       { title: 'Colour mode', sub: 'Dark is easier on the eyes at night; light suits bright rooms', value: modeKey() === 'light' ? 'Light' : 'Dark', act: function () { prefs.mode = modeKey() === 'light' ? 'dark' : 'light'; savePrefs(); applyTheme(); drawSettings(); }, adj: function () { prefs.mode = modeKey() === 'light' ? 'dark' : 'light'; savePrefs(); applyTheme(); drawSettings(); } },
       { title: 'Colour theme', sub: 'Used in dark mode', value: themeName(), act: function () { cycleDark(1); drawSettings(); }, adj: function (d) { cycleDark(d); drawSettings(); } },
@@ -351,12 +352,45 @@
       { title: 'Notification tape', sub: 'Campus notices that scroll along the bottom of the screen', value: prefs.notices ? 'On' : 'Off', sw: prefs.notices, act: function () { toggleNotices(); }, adj: function () { toggleNotices(); } },
       { title: 'Staff tools', sub: isAndroid ? 'Re-pair, change server, restart, open Android settings' : 'Re-pair this TV, change the server address, restart', value: 'Open', act: function () { openStaff(); } }
     ];
+    return isPi ? piSettingRows(rows) : rows;
+  }
+  // ── Raspberry Pi board controls (sound output, volume, Wi-Fi, Bluetooth): the board helper answers via the loader ──
+  var sysInfo = null, sysAt = 0, sysAsked = false;
+  function loadSys() {
+    sysAt = new Date().getTime(); toLoader('sys', { op: 'get' });
+    if (!sysAsked) setTimeout(function () { if (!sysInfo) { sysAsked = true; if (tab === 'settings') drawSettings(); } }, 4000);
+  }
+  function sysOp(op, arg) { toLoader('sys', { op: op, arg: arg }); }
+  function sinkName(s) {
+    var d = String(s.desc || s.name || '');
+    if (/hdmi/i.test(d)) return 'HDMI';
+    if (/bluez|bluetooth/i.test(String(s.name) + d)) return d.replace(/\s*[-–(]\s*(A2DP|HSP|HFP).*$/i, '') || 'Bluetooth';
+    if (/analog|headphone|stereo/i.test(d)) return 'Headphone jack';
+    return d || 'Output';
+  }
+  function piSettingRows(rows) {
+    var info = sysInfo, extra = [];
+    if (!info) {
+      extra.push({ title: 'Board controls', sub: sysAsked ? 'The board helper did not answer. Run the DYPIU OS installer on this board once.' : 'Loading…', value: '…', act: function () { loadSys(); } });
+    } else {
+      var a = info.audio, w = info.wifi, b = info.bluetooth;
+      if (a) {
+        var cur = null; a.sinks.forEach(function (s) { if (s.default) cur = s; });
+        extra.push({ title: 'Sound output', sub: 'HDMI to the screen, the headphone jack or a paired Bluetooth speaker. OK or left / right switches', value: cur ? sinkName(cur) : '—', act: function () { sysOp('audio-next'); }, adj: function () { sysOp('audio-next'); } });
+        extra.push({ title: 'Volume', sub: 'Left / right changes the level, OK mutes', value: a.mute ? 'Muted' : (a.volume === null ? '—' : a.volume + '%'), act: function () { sysOp('mute'); }, adj: function (d) { sysOp('volume', d > 0 ? 5 : -5); } });
+      }
+      if (w) extra.push({ title: 'Wi-Fi', sub: (w.ssid ? 'Connected to ' + w.ssid : (w.on ? 'Not connected' : 'Wi-Fi is off')) + (info.ip ? ' · board address ' + info.ip : '') + ' · OK opens the Wi-Fi manager, left / right switches Wi-Fi on or off (off only when a network cable is connected)', value: w.on ? (w.ssid || 'On') : 'Off', act: function () { launchApp('wifi', 'Wi-Fi'); }, adj: function () { sysOp('wifi-toggle'); } });
+      if (b) extra.push({ title: 'Bluetooth', sub: (b.devices.length ? 'Connected: ' + b.devices.join(', ') : (b.on ? 'No device connected' : 'Bluetooth is off')) + ' · OK opens the Bluetooth manager, left / right switches it on or off', value: b.on ? 'On' : 'Off', act: function () { launchApp('bluetooth', 'Bluetooth'); }, adj: function () { sysOp('bt-toggle'); } });
+    }
+    rows.splice.apply(rows, [1, 0].concat(extra));
+    return rows;
   }
   function toggleEvents() { prefs.events = !prefs.events; savePrefs(); applyPrefs(); if (prefs.events) { eventSig = ''; loadEvents(); } drawSettings(); }
   function toggleNotices() { prefs.notices = !prefs.notices; savePrefs(); applyPrefs(); if (prefs.notices) { noticeSig = ''; loadNotices(); } drawSettings(); }
   var settingRowsNow = [];
   function drawSettings() {
     var box = $('settings'), keep = zone === 'settings' ? idx : 0;
+    if (isPi && new Date().getTime() - sysAt > 4000) loadSys();
     settingRowsNow = settingRows(); box.innerHTML = ''; settingEls = [];
     settingRowsNow.forEach(function (r) {
       var el = document.createElement('div'); el.className = 'srow';
@@ -718,6 +752,7 @@
         renderApps();
       }
     }
+    else if (m.event === 'system') { sysInfo = m.data; if (tab === 'settings') drawSettings(); }
     else if (m.event === 'key') { onKey(m.code); }                 // keys the web page never sees (Android BACK, yellow)
     else if (m.event === 'update') {
       clearTimeout(updTimer); upd = m; if (tab === 'settings') drawSettings();

@@ -4,9 +4,13 @@
 The DYPIU OS home screen is a web page, and a web page cannot start programs. This small helper runs on the Pi
 (started by dypiu-kiosk, inside the same cage session) and starts a fixed list of apps when the OS screen asks:
 
-    YouTube      Chromium app window on youtube.com
-    Web Browser  Chromium window with an address bar
+    YouTube      Chromium app window on youtube.com (dark)
+    Web Browser  Chromium window with an address bar (dark)
+    Wi-Fi        nm-connection-editor (join a network, enter a password)
     Bluetooth    blueman-manager (pair speakers, keyboards, remotes)
+
+It also answers the DYPIU OS Settings tab: sound output (HDMI / headphone jack / Bluetooth), volume, Wi-Fi and Bluetooth
+state and switches. Apps open in dark mode (DARK_MODE=0 turns that off).
 
 Safety: it listens on 127.0.0.1 only, accepts requests only from the campus server's page (the Origin of
 SERVER_URL), and can only start the apps listed here by id - never an arbitrary command.
@@ -14,7 +18,7 @@ An app is closed automatically after APP_TIMEOUT_MIN minutes (default 20) so an 
 
 Settings come from /etc/dypiu-kiosk.env (SERVER_URL, CHROMIUM) plus optional:
     APP_TIMEOUT_MIN=20   YOUTUBE_URL=https://www.youtube.com   BROWSER_URL=https://www.google.com
-    HELPER_PORT=8765     HELPER_DRY_RUN=1 (list and "launch" without starting anything: for testing)
+    DARK_MODE=1          HELPER_PORT=8765     HELPER_DRY_RUN=1 (list and "launch" without starting anything: for testing)
 """
 import json
 import os
@@ -48,6 +52,8 @@ _u = urlparse(SERVER_URL)
 ORIGIN = f"{_u.scheme}://{_u.netloc}" if _u.scheme and _u.netloc else ""
 CHROMIUM = os.environ.get("CHROMIUM") or shutil.which("chromium") or shutil.which("chromium-browser") or ""
 BLUEMAN = shutil.which("blueman-manager") or ""
+NMEDITOR = shutil.which("nm-connection-editor") or ""
+DARK = os.environ.get("DARK_MODE", "1") != "0"
 MINUTES = max(1, int(os.environ.get("APP_TIMEOUT_MIN", "20") or "20"))
 YOUTUBE_URL = os.environ.get("YOUTUBE_URL", "https://www.youtube.com")
 BROWSER_URL = os.environ.get("BROWSER_URL", "https://www.google.com")
@@ -74,13 +80,23 @@ def chromium(*extra):
         "--no-first-run", "--noerrdialogs", "--disable-infobars", "--disable-session-crashed-bubble",
         "--disable-translate", "--password-store=basic", "--autoplay-policy=no-user-gesture-required",
         "--start-fullscreen",
-    ] + list(extra)
+    ] + (["--force-dark-mode", "--blink-settings=preferredColorScheme=1"] if DARK else []) + list(extra)
+
+
+def app_env():
+    """Environment for the apps: GTK apps (Bluetooth, Wi-Fi) follow the dark theme too."""
+    env = dict(os.environ)
+    if DARK:
+        env["GTK_THEME"] = "Adwaita:dark"
+        env["GTK_APPLICATION_PREFER_DARK_THEME"] = "1"
+    return env
 
 
 # id -> (title, glyph used by the OS screen, program that must exist, command builder)
 APPS = {
     "youtube": ("YouTube", "play", lambda: CHROMIUM, lambda: chromium("--app=" + YOUTUBE_URL)),
     "browser": ("Web Browser", "globe", lambda: CHROMIUM, lambda: chromium(BROWSER_URL)),
+    "wifi": ("Wi-Fi", "wifi", lambda: NMEDITOR, lambda: [NMEDITOR]),
     "bluetooth": ("Bluetooth", "bluetooth", lambda: BLUEMAN, lambda: [BLUEMAN]),
 }
 
@@ -123,7 +139,7 @@ def launch(app_id):
         if DRY:
             return True, ""
         try:
-            _proc = subprocess.Popen(cmd(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _proc = subprocess.Popen(cmd(), env=app_env(), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             _proc = None
             return False, str(e)
@@ -131,6 +147,142 @@ def launch(app_id):
         _timer.daemon = True
         _timer.start()
     return True, ""
+
+
+# ── System controls for the DYPIU OS Settings tab ──
+def run(cmd, timeout=5):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def audio_state():
+    rc, out = run(["pactl", "-f", "json", "list", "sinks"])
+    if rc != 0:
+        return None
+    try:
+        sinks = json.loads(out)
+    except ValueError:
+        return None
+    default = run(["pactl", "get-default-sink"])[1].strip()
+    items, vol, mute = [], None, False
+    for sk in sinks:
+        item = {"name": sk.get("name", ""), "desc": sk.get("description", ""), "default": sk.get("name") == default}
+        items.append(item)
+        if item["default"]:
+            for ch in (sk.get("volume") or {}).values():
+                try:
+                    vol = int(str(ch.get("value_percent", "0")).rstrip("%"))
+                except ValueError:
+                    vol = None
+                break
+            mute = bool(sk.get("mute"))
+    return {"sinks": items, "volume": vol, "mute": mute}
+
+
+def audio_next():
+    st = audio_state()
+    if not st or not st["sinks"]:
+        return
+    names = [x["name"] for x in st["sinks"]]
+    cur = next((i for i, x in enumerate(st["sinks"]) if x["default"]), -1)
+    new = names[(cur + 1) % len(names)]
+    run(["pactl", "set-default-sink", new])
+    for line in run(["pactl", "list", "short", "sink-inputs"])[1].splitlines():  # move what is playing right now
+        sid = line.split("\t")[0].strip()
+        if sid.isdigit():
+            run(["pactl", "move-sink-input", sid, new])
+
+
+def audio_volume(delta):
+    st = audio_state()
+    if not st or st["volume"] is None:
+        return
+    new = max(0, min(100, st["volume"] + delta))
+    run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", str(new) + "%"])
+    if st["mute"] and delta > 0:
+        run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"])
+
+
+def wifi_state():
+    if not shutil.which("nmcli"):
+        return None
+    on = run(["nmcli", "radio", "wifi"])[1].strip() == "enabled"
+    ssid = ""
+    if on:
+        for line in run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"])[1].splitlines():
+            if line.startswith("yes:"):
+                ssid = line[4:].replace("\\:", ":")
+                break
+    return {"on": on, "ssid": ssid}
+
+
+def wired_up():
+    return "ethernet:connected" in run(["nmcli", "-t", "-f", "TYPE,STATE", "dev"])[1]
+
+
+def wifi_toggle():
+    st = wifi_state()
+    if not st:
+        return
+    if st["on"]:
+        if not wired_up():
+            return  # turning Wi-Fi off with no cable would cut the board off from the campus server
+        run(["nmcli", "radio", "wifi", "off"])
+    else:
+        run(["nmcli", "radio", "wifi", "on"])
+
+
+def bt_state():
+    if not shutil.which("bluetoothctl"):
+        return None
+    out = run(["bluetoothctl", "show"])[1]
+    if not out:
+        return None
+    on = "Powered: yes" in out
+    devices = []
+    for line in run(["bluetoothctl", "devices", "Connected"])[1].splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[0] == "Device":
+            devices.append(parts[2])
+    return {"on": on, "devices": devices}
+
+
+def bt_toggle():
+    st = bt_state()
+    if not st:
+        return
+    if st["on"]:
+        run(["bluetoothctl", "power", "off"])
+    else:
+        run(["rfkill", "unblock", "bluetooth"])
+        run(["bluetoothctl", "power", "on"])
+
+
+def system_state():
+    ips = run(["hostname", "-I"])[1].split()
+    return {"ok": True, "audio": audio_state(), "wifi": wifi_state(), "bluetooth": bt_state(), "ip": ips[0] if ips else ""}
+
+
+def system_op(op, arg):
+    if op == "audio-next":
+        audio_next()
+    elif op == "volume":
+        try:
+            audio_volume(max(-50, min(50, int(arg))))
+        except (TypeError, ValueError):
+            pass
+    elif op == "mute":
+        run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+    elif op == "wifi-toggle":
+        wifi_toggle()
+    elif op == "bt-toggle":
+        bt_toggle()
+    else:
+        return False
+    return True
 
 
 def start_update():
@@ -210,6 +362,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/apps":
             return self._send(200, {"ok": True, "apps": available(), "minutes": MINUTES, "version": VERSION})
+        if path == "/system":
+            return self._send(200, system_state())
         if path == "/update/status":
             return self._send(200, update_status())
         if path == "/health":
@@ -224,6 +378,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/launch/"):
             ok, err = launch(path[len("/launch/"):])
             return self._send(200 if ok else 400, {"ok": ok, "error": err})
+        if path.startswith("/system/"):
+            parts = path[len("/system/"):].split("/", 1)
+            if not system_op(parts[0], parts[1] if len(parts) > 1 else None):
+                return self._send(404, {"ok": False})
+            return self._send(200, system_state())
         if path == "/update":
             ok, err = start_update()
             return self._send(200 if ok else 400, {"ok": ok, "error": err})

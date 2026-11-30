@@ -54,6 +54,11 @@ these three apps.
 - Open: keyboard or mouse -> home screen -> Apps. Use the keyboard/mouse inside the app (arrow keys + Enter on the home screen).
 - **Close an app:** `Ctrl+W` in YouTube / the browser, or close the window in Bluetooth; DYPIU OS is underneath.
   Every app also closes by itself after `APP_TIMEOUT_MIN` minutes (default 20, in `/etc/dypiu-kiosk.env`).
+- **Settings tab (staff PIN):** **Sound output** (HDMI, headphone jack or a paired Bluetooth speaker), **Volume** (left/right,
+  OK mutes), **Wi-Fi** (OK opens the Wi-Fi manager, left/right switches Wi-Fi off/on, off only when a network cable is
+  connected so the board never cuts itself off) and **Bluetooth** (OK opens the manager, left/right switches it).
+- **Dark mode:** YouTube, the browser and the Bluetooth / Wi-Fi windows open dark. `DARK_MODE=0` in `/etc/dypiu-kiosk.env`
+  turns it off.
 - Bluetooth: pair a speaker, headphones, keyboard or remote there. The board needs a Bluetooth adapter (Pi 3/4/5 have one).
 - An app that is not installed is simply not listed. If the Apps tab is missing, check `journalctl -u dypiu-kiosk -f` and that
   `/usr/local/bin/dypiu-helper` exists (re-run `setup-pi.sh`).
