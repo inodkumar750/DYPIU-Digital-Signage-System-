@@ -53,11 +53,13 @@ function otaMeta() {
 
 router.get('/app-version', (req, res) => {
   const sha256 = apkSha256();
+  res.set('Cache-Control', 'no-store');
   res.json({
     success: true,
     ...otaMeta(),
     apkUrl: sha256 ? `${publicBaseUrl(req)}/NEXORA-TV.apk` : '',
     sha256, // the Android app refuses to install an APK whose hash does not match
+    build: tvBuildId(), // the TV pages poll this and reload themselves when a new signage build is deployed
   });
 });
 
@@ -119,11 +121,6 @@ function tvBuildId() {
     return '';
   }
 }
-router.get('/app-version', (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json({ success: true, build: tvBuildId() });
-});
-
 router.get('/webos-update', (req, res) => {
   const meta = webosMeta();
   const ipk = ipkInfo();
