@@ -198,6 +198,9 @@ async function start() {
     console.log(`🔒 Device keys:        ${config.requireDeviceKey ? 'REQUIRED' : 'optional (set CAMPUSCAST_REQUIRE_DEVICE_KEY=1 to enforce)'}`);
     if (fs.existsSync(path.join(distDir, 'index.html'))) console.log(`🖥️  CMS + TV player:    http://${ip}:${config.port}`);
   });
+  // Big media uploads (1 GB+) over Wi-Fi can take longer than Node's 5-minute default request timeout — never abort them.
+  server.requestTimeout = 0;
+  server.headersTimeout = 0;
 
   const shutdown = (sig) => {
     console.log(`\n${sig} received — shutting down…`);

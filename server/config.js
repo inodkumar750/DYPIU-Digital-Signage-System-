@@ -52,8 +52,9 @@ export const config = {
     .filter(Boolean),
   requireDeviceKey: process.env.CAMPUSCAST_REQUIRE_DEVICE_KEY === '1',
   heartbeatOfflineSeconds: intEnv('CAMPUSCAST_HEARTBEAT_OFFLINE_SECONDS', 60),
-  maxImageMb: intEnv('CAMPUSCAST_MAX_IMAGE_MB', 20),
-  maxVideoMb: intEnv('CAMPUSCAST_MAX_VIDEO_MB', 100),
+  // 0 (default) = no size limit: every media file goes to the server disk in full (set the env var to re-cap).
+  maxImageMb: intEnv('CAMPUSCAST_MAX_IMAGE_MB', 0),
+  maxVideoMb: intEnv('CAMPUSCAST_MAX_VIDEO_MB', 0),
   alertWebhookUrl: (process.env.CAMPUSCAST_ALERT_WEBHOOK_URL || '').trim(),
   // UniSync (college events portal). Set UNISYNC_URL to an empty string to hide events on the TV home screen.
   unisyncUrl: (process.env.UNISYNC_URL ?? 'https://unisync.dypiu.ac.in').trim().replace(/\/+$/, ''),

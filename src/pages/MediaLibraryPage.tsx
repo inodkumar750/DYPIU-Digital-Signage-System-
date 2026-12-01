@@ -342,15 +342,7 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
   const handleFileChosen = async (file: File) => {
     const isVid = file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv)$/i.test(file.name);
 
-    // Max limits: 20 MB for Images, 30 MB for Videos
-    if (!isVid && file.size > 20 * 1024 * 1024) {
-      setUploadError(`Image size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 20 MB maximum limit.`);
-      return;
-    }
-    if (isVid && file.size > 30 * 1024 * 1024) {
-      setUploadError(`Video size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 30 MB maximum limit.`);
-      return;
-    }
+    // No size limit: any size image or video is accepted and stored in full on the server.
 
     setUploadError('');
     setUploadFileName(file.name);
@@ -1111,9 +1103,7 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
                       {uploadFileName || 'Choose Image or Video File'}
                     </span>
                     <span className="text-[11px] text-[#645573] mt-1 text-center">
-                      {uploadAspectRatio === '9:16'
-                        ? 'Vertical Standy · 9:16 · Max 20/30 MB'
-                        : 'Landscape TV · 16:9 · Max 20/30 MB'}
+                      {uploadAspectRatio === '9:16' ? 'Vertical Standy · 9:16' : 'Landscape TV · 16:9'}
                     </span>
                   </button>
                 )}

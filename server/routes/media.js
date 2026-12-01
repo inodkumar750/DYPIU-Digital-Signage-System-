@@ -31,7 +31,11 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: Math.max(config.maxImageMb, config.maxVideoMb) * 1024 * 1024, files: 1 },
+  // A configured cap > 0 MB rejects oversized uploads; 0 (default) means no size limit at all.
+  limits: (() => {
+    const capMb = Math.max(config.maxImageMb, config.maxVideoMb);
+    return { fileSize: capMb > 0 ? capMb * 1024 * 1024 : undefined, files: 1 };
+  })(),
   fileFilter: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     const isImg = IMAGE_EXT.has(ext) && file.mimetype.startsWith('image/');
@@ -88,7 +92,7 @@ router.post(
         const ext = path.extname(file.originalname).toLowerCase();
         isVideo = VIDEO_EXT.has(ext);
         const limitMb = isVideo ? config.maxVideoMb : config.maxImageMb;
-        if (file.size > limitMb * 1024 * 1024) {
+        if (limitMb > 0 && file.size > limitMb * 1024 * 1024) {
           removeFile(file.path);
           throw badRequest(`${isVideo ? 'Video' : 'Image'} size exceeds the ${limitMb} MB limit.`);
         }
