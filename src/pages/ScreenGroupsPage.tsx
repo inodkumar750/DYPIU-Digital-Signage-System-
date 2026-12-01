@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { Building2, Edit3, Layers, Monitor, Plus, Trash2 } from 'lucide-react';
 import { Playlist, ScreenDevice, ScreenGroup } from '../types/signage';
-import { CAMPUS_FLOORS } from '../data/mockSignageData';
 import { Modal } from '../components/ui/Modal';
 
 interface ScreenGroupsPageProps {
   groups: ScreenGroup[];
   screens: ScreenDevice[];
   playlists: Playlist[];
+  /** Master building list (saved locations + everything screens/groups use). */
+  campusBuildings?: string[];
+  /** Save a building name in the master location list so it stays in every dropdown. */
+  onAddBuilding?: (name: string) => void;
   onSaveGroup: (group: ScreenGroup) => void;
   onDeleteGroup: (id: string) => void;
 }
@@ -16,6 +19,8 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
   groups,
   screens,
   playlists,
+  campusBuildings = [],
+  onAddBuilding,
   onSaveGroup,
   onDeleteGroup,
 }) => {
@@ -25,19 +30,34 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
 
   const [name, setName] = useState('');
   const [building, setBuilding] = useState('');
-  const [floor, setFloor] = useState('Ground Floor');
+  const [floor, setFloor] = useState('');
   const [description, setDescription] = useState('');
   const [selectedScreenIds, setSelectedScreenIds] = useState<string[]>([]);
   const [assignedPlaylistId, setAssignedPlaylistId] = useState<string>('');
   const [error, setError] = useState('');
 
-  const buildings = ['All', ...Array.from(new Set([...groups.map((g) => g.building), ...screens.map((s) => s.building)].filter(Boolean)))];
+  // Master location list first, plus anything a group or screen currently uses.
+  const buildings = [
+    'All',
+    ...Array.from(
+      new Set(
+        [...campusBuildings, ...groups.map((g) => g.building), ...screens.map((s) => s.building)].filter(Boolean)
+      )
+    )
+      .filter((b) => b !== 'Unassigned building')
+      .sort((a, b) => a.localeCompare(b)),
+  ];
+
+  // Floor suggestions come from the floors real screens (and groups) already use.
+  const floors = Array.from(
+    new Set([...screens.map((s) => s.floor), ...groups.map((g) => g.floor)].filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
 
   const openCreate = () => {
     setEditingGroup(null);
     setName('');
-    setBuilding(screens[0]?.building || groups[0]?.building || '');
-    setFloor('Ground Floor');
+    setBuilding(campusBuildings[0] || '');
+    setFloor(floors[0] || '');
     setDescription('');
     setSelectedScreenIds([]);
     setAssignedPlaylistId(playlists[0]?.id || '');
@@ -79,6 +99,7 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
       assignedPlaylistId: assignedPlaylistId || null,
     };
     onSaveGroup(saved);
+    onAddBuilding?.(saved.building);
     setModalOpen(false);
   };
 
@@ -231,7 +252,7 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
                   setName(e.target.value);
                   setError('');
                 }}
-                placeholder="e.g., Building A — Fourth Floor"
+                placeholder="e.g., Library Wing Displays"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
               />
             </div>
@@ -252,20 +273,20 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Floor</label>
-              <select
+              <input
+                list="group-floor-options"
                 value={floor}
                 onChange={(e) => setFloor(e.target.value)}
+                placeholder="Type a new floor or choose an existing one"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              >
-                {(CAMPUS_FLOORS.includes(floor)
-                  ? CAMPUS_FLOORS
-                  : [...CAMPUS_FLOORS, floor]
-                ).map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </select>
+              />
+              <datalist id="group-floor-options">
+                {(floors.includes(floor) ? floors : [...floors, floor])
+                  .filter(Boolean)
+                  .map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+              </datalist>
             </div>
           </div>
 

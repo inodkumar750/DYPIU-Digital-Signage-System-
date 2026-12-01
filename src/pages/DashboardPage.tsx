@@ -25,7 +25,7 @@ import {
   Playlist,
   ScreenDevice,
 } from '../types/signage';
-import { CAMPAIGN_PERFORMANCE_SERIES } from '../data/mockSignageData';
+import { EMPTY_CAMPAIGN_PERFORMANCE_SERIES } from '../data/defaultState';
 import { StatCard } from '../components/ui/StatCard';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { CampaignPerformanceChart, HorizontalBarChart } from '../components/ui/Charts';
@@ -244,7 +244,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               View full analytics →
             </button>
           </div>
-          <CampaignPerformanceChart data={CAMPAIGN_PERFORMANCE_SERIES} />
+          <CampaignPerformanceChart data={EMPTY_CAMPAIGN_PERFORMANCE_SERIES} />
         </section>
 
         <section className="bg-white border border-[#E6E0EC] rounded-xl p-6 shadow-[0_1px_2px_rgba(41,0,68,0.04)] flex flex-col justify-between gap-6">

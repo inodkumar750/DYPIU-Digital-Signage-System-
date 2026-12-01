@@ -61,7 +61,7 @@ export const PublishingPage: React.FC<PublishingPageProps> = ({
             Content publishing center
           </h2>
           <p className="type-support text-[#645573]">
-            Dispatch campaign bundles to campus Smart TVs and track synchronization status (simulated local delivery).
+            Dispatch campaign bundles to campus Smart TVs and track synchronization status.
           </p>
         </div>
 
@@ -231,7 +231,7 @@ export const PublishingPage: React.FC<PublishingPageProps> = ({
         isOpen={publishModalOpen}
         onClose={() => setPublishModalOpen(false)}
         title="Publish Campaign Bundle"
-        subtitle="Simulated prototype dispatch — pushes playlist manifests to target campus screens"
+        subtitle="Dispatches playlist manifests to the target campus screens"
         size="md"
       >
         <div className="space-y-4">

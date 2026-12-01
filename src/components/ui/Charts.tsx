@@ -202,6 +202,18 @@ export const CampaignPerformanceChart: React.FC<{ data: PerformancePoint[] }> = 
   const labelStride = containerWidth < 480 ? 3 : containerWidth < 680 ? 2 : 2;
   const xStep = xScale.step();
 
+  // Honest empty state — nothing is invented until the server reports plays.
+  if (points.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-[#E6E0EC] bg-[#FAF8FC] px-6 py-10 text-center">
+        <p className="type-card-title text-[#290044]">No playback data yet</p>
+        <p className="type-support text-[#645573] mt-1">
+          This chart fills in automatically once paired screens start playing content.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Metric Switcher & 14-day Summary */}

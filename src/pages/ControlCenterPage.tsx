@@ -29,6 +29,10 @@ import {
 interface ControlCenterPageProps {
   screens: ScreenDevice[];
   groups: ScreenGroup[];
+  /** Master building list (saved locations + everything screens use). */
+  campusBuildings?: string[];
+  /** Save a building name in the master location list so it stays in every dropdown. */
+  onAddBuilding?: (name: string) => void;
   onRefreshScreens: () => Promise<void> | void;
   pushToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
 }
@@ -56,7 +60,14 @@ const STATUS_STYLE: Record<CommandRecord['status'], string> = {
   expired: 'bg-slate-100 text-slate-500',
 };
 
-export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, groups, onRefreshScreens, pushToast }) => {
+export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({
+  screens,
+  groups,
+  campusBuildings = [],
+  onAddBuilding,
+  onRefreshScreens,
+  pushToast,
+}) => {
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,6 +143,15 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
     return [...map.entries()];
   }, [screens]);
 
+  // Building names offered when adopting a TV: master location list + what screens use.
+  const locationOptions = useMemo(
+    () =>
+      Array.from(new Set([...campusBuildings, ...buildings.map(([b]) => b)]))
+        .filter((b) => b && b !== 'Unassigned building')
+        .sort((a, b) => a.localeCompare(b)),
+    [campusBuildings, buildings]
+  );
+
   const visible = screens.filter((s) => {
     const q = query.trim().toLowerCase();
     return !q || `${s.name} ${s.id} ${s.building} ${s.floor} ${s.ipAddress}`.toLowerCase().includes(q);
@@ -160,14 +180,19 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
   };
 
   const adopt = async (p: PendingPairing) => {
-    const f = adoptForm[p.code] || { name: '', building: buildings[0]?.[0] || 'Building A', floor: 'Ground Floor' };
+    const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: 'Ground Floor' };
     if (!f.name.trim()) {
       pushToast('Give the screen a name first.', 'error');
       return;
     }
+    if (!f.building.trim()) {
+      pushToast('Choose or type a building for this screen.', 'error');
+      return;
+    }
     try {
-      const res = await adoptPairingApi(p.code, { screenName: f.name.trim(), building: f.building, floor: f.floor, location: '' });
+      const res = await adoptPairingApi(p.code, { screenName: f.name.trim(), building: f.building.trim(), floor: f.floor, location: '' });
       pushToast(`${f.name} adopted as ${res.screenId}. The TV will connect within a few seconds.`, 'success');
+      onAddBuilding?.(f.building.trim());
       await Promise.all([refreshLive(), onRefreshScreens()]);
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Could not adopt this TV.', 'error');
@@ -213,8 +238,13 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
           <h2 className="text-sm font-bold text-[#290044] flex items-center gap-2">
             <Tv className="w-4 h-4 text-amber-600" /> New TVs found on the network ({pending.length})
           </h2>
+          <datalist id="adopt-building-options">
+            {locationOptions.map((b) => (
+              <option key={b} value={b} />
+            ))}
+          </datalist>
           {pending.map((p) => {
-            const f = adoptForm[p.code] || { name: '', building: buildings[0]?.[0] || 'Building A', floor: 'Ground Floor' };
+            const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: 'Ground Floor' };
             const set = (patch: Partial<typeof f>) => setAdoptForm((cur) => ({ ...cur, [p.code]: { ...f, ...patch } }));
             return (
               <div key={p.code} className="flex flex-col lg:flex-row lg:items-center gap-2 bg-white border border-amber-100 rounded-lg p-3">
@@ -233,6 +263,7 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({ screens, g
                 <input
                   value={f.building}
                   onChange={(e) => set({ building: e.target.value })}
+                  list="adopt-building-options"
                   placeholder="Building"
                   className="lg:w-36 px-3 py-2 text-xs bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
                 />

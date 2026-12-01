@@ -65,7 +65,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           Platform settings
         </h2>
         <p className="type-support text-[#645573]">
-          Configure sample university profile, display defaults, media policies, and security preferences.
+          Configure the university profile, display defaults, media policies, and security preferences.
         </p>
       </div>
 
@@ -104,7 +104,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {activeSection === 'university' && (
             <div className="space-y-4">
               <h3 className="text-base font-bold text-[#290044] font-display">
-                University Information (Sample Data)
+                University Information
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
@@ -440,7 +440,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <div className="pt-4 border-t border-[#E8E2EE] flex items-center justify-between gap-4">
             <span className="text-[11px] text-[#645573]">
-              Simulated prototype settings — stored in local browser session state.
+              Settings are saved to the NEXORA server database when you press Save.
             </span>
             <button
               type="submit"

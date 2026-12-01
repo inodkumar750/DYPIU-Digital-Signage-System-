@@ -291,7 +291,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
   mediaAssets,
   campaigns = [],
   groups = [],
-  initialScreenId = 'DYPIU-TV-001',
+  initialScreenId = '',
   initialKioskMode = false,
   initialCastMode = false,
   showTvTicker = true,

@@ -4,12 +4,16 @@ import {
   Edit3,
   Eye,
   Film,
+  Frame,
   Grid,
   Image as ImageIcon,
   List,
   ListPlus,
+  Maximize,
   Monitor,
   MoreVertical,
+  Move,
+  RotateCcw,
   Search,
   Smartphone,
   Trash2,
@@ -38,6 +42,7 @@ const CATEGORIES: ('All' | MediaCategory)[] = [
 interface MediaLibraryPageProps {
   mediaAssets: MediaAsset[];
   playlists: Playlist[];
+  currentUserName?: string;
   openUploadSignal: number;
   onAddMedia: (asset: MediaAsset, file?: File | null) => void;
   onUpdateMedia: (asset: MediaAsset) => void;
@@ -45,10 +50,32 @@ interface MediaLibraryPageProps {
   onAddToPlaylist: (playlistId: string, mediaId: string) => void;
 }
 
-// 4K Signage Image Optimizer for Instant TV (16:9) & Standy (9:16) Rendering
-async function optimizeSignageImage(
+type FitMode = 'fill' | 'fit';
+
+/** Pan offset in fractions of the preview frame (1 = full frame width/height). */
+interface FitOffset {
+  x: number;
+  y: number;
+}
+
+/** Exact pixel size every TV / Standy of that ratio uses. */
+const TARGET_PX: Record<MediaAspectRatio, { w: number; h: number }> = {
+  '16:9': { w: 1920, h: 1080 },
+  '9:16': { w: 1080, h: 1920 },
+};
+
+/**
+ * Bake the chosen fit (fill + zoom + pan, or whole-image over a blurred fill) straight
+ * into the file at the exact target screen resolution. Players just display the result,
+ * so the image fits the screen on every platform (kiosk, Android TV, webOS) unchanged.
+ * The canvas transform below matches the on-screen preview one-for-one (WYSIWYG).
+ */
+async function bakeSignageImage(
   file: File,
-  aspectRatio: MediaAspectRatio = '16:9'
+  aspectRatio: MediaAspectRatio,
+  mode: FitMode,
+  zoom: number,
+  offset: FitOffset
 ): Promise<File> {
   if (!file.type.startsWith('image/')) return file;
 
@@ -57,67 +84,83 @@ async function optimizeSignageImage(
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const originalWidth = img.naturalWidth || img.width;
-      const originalHeight = img.naturalHeight || img.height;
-      const MAX_WIDTH = aspectRatio === '9:16' ? 2160 : 3840; // 4K UHD TV / Standy Standard
-      const MAX_HEIGHT = aspectRatio === '9:16' ? 3840 : 2160;
-
-      const isOversized = originalWidth > MAX_WIDTH || originalHeight > MAX_HEIGHT;
-      const isHeavy = file.size > 350 * 1024 || file.type === 'image/png';
-
-      if (!isOversized && !isHeavy) {
+      const { w: TW, h: TH } = TARGET_PX[aspectRatio];
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (!iw || !ih) {
         resolve(file);
         return;
       }
 
-      let targetWidth = originalWidth;
-      let targetHeight = originalHeight;
-
-      if (isOversized) {
-        if (originalWidth / MAX_WIDTH > originalHeight / MAX_HEIGHT) {
-          targetHeight = Math.round((originalHeight * MAX_WIDTH) / originalWidth);
-          targetWidth = MAX_WIDTH;
-        } else {
-          targetWidth = Math.round((originalWidth * MAX_HEIGHT) / originalHeight);
-          targetHeight = MAX_HEIGHT;
-        }
-      }
-
       const canvas = document.createElement('canvas');
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
+      canvas.width = TW;
+      canvas.height = TH;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         resolve(file);
         return;
       }
-
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+      if (mode === 'fit') {
+        // Blurred, darkened cover copy fills the bars — same look as the TV letterbox.
+        const cover = Math.max(TW / iw, TH / ih) * 1.1;
+        ctx.filter = 'blur(24px) brightness(0.55)';
+        ctx.drawImage(img, (TW - iw * cover) / 2, (TH - ih * cover) / 2, iw * cover, ih * cover);
+        ctx.filter = 'none';
+        const contain = Math.min(TW / iw, TH / ih);
+        ctx.drawImage(img, (TW - iw * contain) / 2, (TH - ih * contain) / 2, iw * contain, ih * contain);
+      } else {
+        const scale = Math.max(TW / iw, TH / ih) * zoom;
+        const dw = iw * scale;
+        const dh = ih * scale;
+        ctx.drawImage(img, (TW - dw) / 2 + offset.x * TW, (TH - dh) / 2 + offset.y * TH, dw, dh);
+      }
 
       canvas.toBlob(
         (blob) => {
-          if (!blob || blob.size >= file.size) {
+          if (!blob) {
             resolve(file);
             return;
           }
           const cleanName = file.name.replace(/\.[^/.]+$/, '') + '.jpg';
-          const optimized = new File([blob], cleanName, { type: 'image/jpeg' });
-          resolve(optimized);
+          resolve(new File([blob], cleanName, { type: 'image/jpeg' }));
         },
         'image/jpeg',
         0.92
       );
     };
-    img.onerror = () => resolve(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
     img.src = url;
   });
+}
+
+/** Clamp panning so Fill mode can never reveal empty edges (mirrors the bake math). */
+function clampFitOffset(
+  offset: FitOffset,
+  imgW: number,
+  imgH: number,
+  aspectRatio: MediaAspectRatio,
+  zoom: number
+): FitOffset {
+  const { w: TW, h: TH } = TARGET_PX[aspectRatio];
+  const scale = Math.max(TW / imgW, TH / imgH) * zoom;
+  const maxFx = Math.max(0, (imgW * scale - TW) / 2 / TW);
+  const maxFy = Math.max(0, (imgH * scale - TH) / 2 / TH);
+  return {
+    x: Math.min(maxFx, Math.max(-maxFx, offset.x)),
+    y: Math.min(maxFy, Math.max(-maxFy, offset.y)),
+  };
 }
 
 export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
   mediaAssets,
   playlists,
+  currentUserName,
   openUploadSignal,
   onAddMedia,
   onUpdateMedia,
@@ -174,6 +217,53 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
   const [uploadFileSize, setUploadFileSize] = useState('2.4 MB');
   const [uploadError, setUploadError] = useState('');
 
+  // Image fit controls (how the picture is fitted to the target screen)
+  const [fitMode, setFitMode] = useState<FitMode>('fill');
+  const [fitZoom, setFitZoom] = useState(1);
+  const [fitOffset, setFitOffset] = useState<FitOffset>({ x: 0, y: 0 });
+  const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
+  const [baking, setBaking] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const fitZoomRef = useRef(1);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+    frameW: number;
+    frameH: number;
+  } | null>(null);
+
+  const applyZoom = (z: number) => {
+    const nz = Math.min(4, Math.max(1, z));
+    fitZoomRef.current = nz;
+    setFitZoom(nz);
+    if (imgNatural) {
+      setFitOffset((o) => clampFitOffset(o, imgNatural.w, imgNatural.h, uploadAspectRatio, nz));
+    }
+  };
+
+  const resetFitAdjust = () => {
+    fitZoomRef.current = 1;
+    setFitZoom(1);
+    setFitOffset({ x: 0, y: 0 });
+  };
+
+  // Mouse wheel zooms the preview. Needs a native listener: React's onWheel is passive
+  // and preventDefault() there can't stop the modal from scrolling.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || uploadType !== 'Image' || fitMode !== 'fill' || !imgNatural) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      applyZoom(fitZoomRef.current * (1 - e.deltaY * 0.0012));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stageRef.current, uploadType, fitMode, imgNatural, uploadAspectRatio]);
+
   // Edit Form State
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState<MediaCategory>('Announcements');
@@ -185,14 +275,22 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
     }
   }, [openUploadSignal]);
 
-  const detectImageOrientation = (file: File): Promise<MediaAspectRatio | null> => {
+  const loadImageInfo = (
+    file: File
+  ): Promise<{ ratio: MediaAspectRatio; w: number; h: number } | null> => {
     if (!file.type.startsWith('image/')) return Promise.resolve(null);
     return new Promise((resolve) => {
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => {
         URL.revokeObjectURL(url);
-        resolve(img.naturalHeight > img.naturalWidth ? '9:16' : '16:9');
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(null);
+          return;
+        }
+        resolve({ ratio: h > w ? '9:16' : '16:9', w, h });
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -200,6 +298,45 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
       };
       img.src = url;
     });
+  };
+
+  // Drag to reposition the image in Fill mode (mouse or touch on the preview stage).
+  const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (uploadType !== 'Image' || fitMode !== 'fill' || !imgNatural) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: fitOffset.x,
+      baseY: fitOffset.y,
+      frameW: rect.width,
+      frameH: rect.height,
+    };
+    el.setPointerCapture(e.pointerId);
+  };
+
+  const onStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId || !imgNatural) return;
+    setFitOffset(
+      clampFitOffset(
+        {
+          x: d.baseX + (e.clientX - d.startX) / d.frameW,
+          y: d.baseY + (e.clientY - d.startY) / d.frameH,
+        },
+        imgNatural.w,
+        imgNatural.h,
+        uploadAspectRatio,
+        fitZoomRef.current
+      )
+    );
+  };
+
+  const onStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
   };
 
   const handleFileChosen = async (file: File) => {
@@ -223,26 +360,26 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
     }
     setUploadType(isVid ? 'Video' : 'Image');
 
-    let targetRatio = uploadAspectRatio;
-    if (!isVid && !ratioManuallyChosen) {
-      const detected = await detectImageOrientation(file);
-      if (detected) {
-        targetRatio = detected;
-        setUploadAspectRatio(detected);
+    setImgNatural(null);
+    if (!isVid) {
+      const info = await loadImageInfo(file);
+      if (info) {
+        setImgNatural({ w: info.w, h: info.h });
+        if (!ratioManuallyChosen) {
+          setUploadAspectRatio(info.ratio);
+        }
       }
     }
 
-    // Auto-optimize images to crisp 4K UHD so they display INSTANTLY on Smart TVs & Standys
-    let finalFile = file;
-    if (!isVid) {
-      finalFile = await optimizeSignageImage(file, targetRatio);
-    }
-
-    setSelectedFile(finalFile);
-    const sizeMb = (finalFile.size / (1024 * 1024)).toFixed(1);
+    // Keep the untouched original; the fit is baked into the file when the form is
+    // submitted, so the preview always shows exactly what will be uploaded.
+    resetFitAdjust();
+    setFitMode('fill');
+    setSelectedFile(file);
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     setUploadFileSize(`${Math.max(0.1, Number(sizeMb))} MB`);
 
-    const objUrl = URL.createObjectURL(finalFile);
+    const objUrl = URL.createObjectURL(file);
     setUploadPreviewUrl(objUrl);
   };
 
@@ -259,34 +396,68 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
     setUploadPreviewUrl(undefined);
     setUploadFileSize('2.4 MB');
     setUploadError('');
+    setFitMode('fill');
+    resetFitAdjust();
+    setImgNatural(null);
   };
 
-  const handleUploadSubmit = (e: React.FormEvent) => {
+  const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadTitle.trim()) {
       setUploadError('Please enter a display title for this media asset.');
       return;
     }
+    if (baking) return;
+
+    // Bake the on-screen fit (auto-fit crop or whole-image-with-blur) into the
+    // exact TV resolution, so every player shows it exactly like the preview.
+    let finalFile = selectedFile;
+    if (uploadType === 'Image' && selectedFile) {
+      setBaking(true);
+      try {
+        finalFile = await bakeSignageImage(
+          selectedFile,
+          uploadAspectRatio,
+          fitMode,
+          fitZoom,
+          fitOffset
+        );
+      } finally {
+        setBaking(false);
+      }
+    }
+
+    const bakedExtension = finalFile
+      ? finalFile.name.includes('.')
+        ? finalFile.name.slice(finalFile.name.lastIndexOf('.') + 1)
+        : uploadType === 'Video'
+          ? 'mp4'
+          : 'jpg'
+      : uploadType === 'Video'
+        ? 'mp4'
+        : 'jpg';
     const newAsset: MediaAsset = {
       id: `med-${Date.now().toString().slice(-4)}`,
       fileName:
-        uploadFileName.trim() ||
-        `${uploadTitle.toLowerCase().replace(/\s+/g, '-')}.${uploadType === 'Video' ? 'mp4' : 'jpg'}`,
+        (finalFile?.name || uploadFileName.trim()) ||
+        `${uploadTitle.toLowerCase().replace(/\s+/g, '-')}.${bakedExtension}`,
       title: uploadTitle.trim(),
       type: uploadType,
       category: uploadCategory,
       uploadDate: new Date().toISOString().substring(0, 10),
       durationSeconds: uploadType === 'Video' ? Math.max(5, Number(uploadDuration) || 30) : undefined,
-      fileSize: uploadFileSize,
+      fileSize: finalFile
+        ? `${Math.max(0.1, Number((finalFile.size / (1024 * 1024)).toFixed(1)))} MB`
+        : uploadFileSize,
       dimensions: uploadAspectRatio === '9:16' ? '1080 × 1920' : '1920 × 1080',
       aspectRatio: uploadAspectRatio,
       thumbnailUrl: uploadPreviewUrl,
       fileUrl: uploadPreviewUrl,
       accentTone: uploadType === 'Video' ? 'secondary' : 'primary',
-      uploadedBy: 'Vinod Kumar Jain',
+      uploadedBy: currentUserName || 'Signed-in user',
       description: uploadDescription.trim() || 'Uploaded via CampusCast Media Library.',
     };
-    onAddMedia(newAsset, selectedFile);
+    onAddMedia(newAsset, finalFile);
     setUploadOpen(false);
     resetUploadForm();
   };
@@ -421,7 +592,7 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
               Drag and drop posters or promotional videos here
             </p>
             <p className="text-xs text-[#645573]">
-              Supports 4K/1080p JPG, PNG, and MP4 reels (local preview simulated in browser)
+              Supports 4K/1080p JPG, PNG, and MP4 reels (previews play directly in your browser)
             </p>
           </div>
         </div>
@@ -810,54 +981,140 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
                   uploadPreviewUrl ? 'bg-[#1A1025]' : 'bg-[#FAF8FC]'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`rounded-lg border-2 border-dashed transition-all flex flex-col items-center justify-center overflow-hidden ${
-                    uploadAspectRatio === '9:16'
-                      ? 'w-[175px] aspect-[9/16]'
-                      : 'w-full aspect-video'
-                  } ${
-                    uploadPreviewUrl
-                      ? 'border-[#8A2A78]/60 bg-[#290044] p-0'
-                      : 'border-[#D7CEE0] hover:border-[#8A2A78] bg-white/80 p-4'
-                  }`}
-                >
-                  {uploadPreviewUrl ? (
-                    uploadType === 'Video' ? (
+                {uploadPreviewUrl && uploadType === 'Image' ? (
+                  <>
+                    {/* Interactive fit stage: what you see here is exactly what gets baked. */}
+                    <div
+                      ref={stageRef}
+                      onPointerDown={onStagePointerDown}
+                      onPointerMove={onStagePointerMove}
+                      onPointerUp={onStagePointerEnd}
+                      onPointerCancel={onStagePointerEnd}
+                      className={`relative overflow-hidden rounded-lg border-2 border-[#8A2A78]/60 bg-[#290044] touch-none select-none ${
+                        uploadAspectRatio === '9:16' ? 'w-[175px] aspect-[9/16]' : 'w-full aspect-video'
+                      } ${fitMode === 'fill' ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                    >
+                      {fitMode === 'fit' ? (
+                        <>
+                          {/* Same look as the baked file: blurred + darkened cover copy behind. */}
+                          <img
+                            src={uploadPreviewUrl}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="absolute inset-0 w-full h-full object-cover"
+                            style={{ filter: 'blur(14px) brightness(0.55)', transform: 'scale(1.1)' }}
+                          />
+                          <img
+                            src={uploadPreviewUrl}
+                            alt="Selected file preview"
+                            draggable={false}
+                            className="absolute inset-0 w-full h-full object-contain"
+                          />
+                        </>
+                      ) : (
+                        <img
+                          src={uploadPreviewUrl}
+                          alt="Selected file preview"
+                          draggable={false}
+                          className="absolute inset-0 w-full h-full object-cover select-none"
+                          style={{
+                            transform: `translate(${fitOffset.x * 100}%, ${fitOffset.y * 100}%) scale(${fitZoom})`,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div
+                      className={`mt-2.5 space-y-1.5 ${
+                        uploadAspectRatio === '9:16' ? 'w-[175px]' : 'w-full'
+                      }`}
+                    >
+                      <div
+                        className={`grid gap-1.5 ${
+                          uploadAspectRatio === '9:16' ? 'grid-cols-1' : 'grid-cols-2'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setFitMode('fill')}
+                          className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                            fitMode === 'fill'
+                              ? 'bg-[#EEE3B0] text-[#290044]'
+                              : 'bg-white/10 text-white border border-white/20 hover:bg-white/20'
+                          }`}
+                        >
+                          <Maximize className="w-3.5 h-3.5" />
+                          Auto Fit to Screen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFitMode('fit')}
+                          className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                            fitMode === 'fit'
+                              ? 'bg-[#EEE3B0] text-[#290044]'
+                              : 'bg-white/10 text-white border border-white/20 hover:bg-white/20'
+                          }`}
+                        >
+                          <Frame className="w-3.5 h-3.5" />
+                          Show Whole Image
+                        </button>
+                      </div>
+                      {fitMode === 'fill' && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[10px] text-[#CBBFD8] min-w-0">
+                            <Move className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              Drag to move · scroll to zoom · {Math.round(fitZoom * 100)}%
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={resetFitAdjust}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold text-[#EEE3B0] bg-white/10 border border-white/20 hover:bg-white/20 shrink-0"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Reset
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : uploadPreviewUrl ? (
+                  <>
+                    <div
+                      className={`relative overflow-hidden rounded-lg border-2 border-[#8A2A78]/60 bg-[#290044] ${
+                        uploadAspectRatio === '9:16' ? 'w-[175px] aspect-[9/16]' : 'w-full aspect-video'
+                      }`}
+                    >
                       <video
                         src={uploadPreviewUrl}
                         controls
-                        className="w-full h-full object-cover rounded-lg"
+                        className="absolute inset-0 w-full h-full object-cover"
                       />
-                    ) : (
-                      <img
-                        src={uploadPreviewUrl}
-                        alt="Selected file preview"
-                        className="w-full h-full object-cover rounded-lg"
-                      />
-                    )
-                  ) : (
-                    <>
-                      <Upload className="w-6 h-6 text-[#500071] mb-2" />
-                      <span className="text-xs font-semibold text-[#290044] text-center">
-                        {uploadFileName || 'Choose Image or Video File'}
-                      </span>
-                      <span className="text-[11px] text-[#645573] mt-1 text-center">
-                        {uploadAspectRatio === '9:16'
-                          ? 'Vertical Standy · 9:16 · Max 20/30 MB'
-                          : 'Landscape TV · 16:9 · Max 20/30 MB'}
-                      </span>
-                    </>
-                  )}
-                </button>
-                {uploadPreviewUrl && (
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="mt-2 text-[11px] font-semibold text-[#EEE3B0] hover:underline"
+                    >
+                      Change file ({uploadFileName})
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="mt-2 text-[11px] font-semibold text-[#EEE3B0] hover:underline"
+                    className="w-full rounded-lg border-2 border-dashed border-[#D7CEE0] hover:border-[#8A2A78] bg-white/80 p-4 transition-all flex flex-col items-center justify-center"
                   >
-                    Change file ({uploadFileName})
+                    <Upload className="w-6 h-6 text-[#500071] mb-2" />
+                    <span className="text-xs font-semibold text-[#290044] text-center">
+                      {uploadFileName || 'Choose Image or Video File'}
+                    </span>
+                    <span className="text-[11px] text-[#645573] mt-1 text-center">
+                      {uploadAspectRatio === '9:16'
+                        ? 'Vertical Standy · 9:16 · Max 20/30 MB'
+                        : 'Landscape TV · 16:9 · Max 20/30 MB'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -874,6 +1131,7 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
                     onClick={() => {
                       setUploadAspectRatio('16:9');
                       setRatioManuallyChosen(true);
+                      resetFitAdjust();
                     }}
                     className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                       uploadAspectRatio === '16:9'
@@ -901,6 +1159,7 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
                     onClick={() => {
                       setUploadAspectRatio('9:16');
                       setRatioManuallyChosen(true);
+                      resetFitAdjust();
                     }}
                     className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                       uploadAspectRatio === '9:16'
@@ -1022,9 +1281,10 @@ export const MediaLibraryPage: React.FC<MediaLibraryPageProps> = ({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-[#500071] text-white text-xs font-semibold hover:bg-[#8A2A78]"
+              disabled={baking}
+              className="px-4 py-2 rounded-lg bg-[#500071] text-white text-xs font-semibold hover:bg-[#8A2A78] disabled:opacity-70"
             >
-              Add to Media Library
+              {baking ? 'Fitting image to screen…' : 'Add to Media Library'}
             </button>
           </div>
         </form>

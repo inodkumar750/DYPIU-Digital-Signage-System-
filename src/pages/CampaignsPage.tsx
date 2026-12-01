@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Calendar as CalendarIcon,
@@ -34,6 +34,7 @@ interface CampaignsPageProps {
   playlists: Playlist[];
   screens: ScreenDevice[];
   groups: ScreenGroup[];
+  currentUserName?: string;
   openWizardSignal: number;
   onSaveCampaign: (campaign: Campaign) => void;
   onUpdateStatus: (id: string, status: CampaignStatus) => void;
@@ -62,6 +63,7 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
   playlists,
   screens,
   groups,
+  currentUserName,
   openWizardSignal,
   onSaveCampaign,
   onUpdateStatus,
@@ -95,7 +97,6 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
   const [cmpDesc, setCmpDesc] = useState('');
   const [cmpPriority, setCmpPriority] = useState<'Normal' | 'High' | 'Urgent'>('Normal');
   const [cmpPlaylistId, setCmpPlaylistId] = useState(playlists[0]?.id || '');
-  const [cmpGroupIds, setCmpGroupIds] = useState<string[]>([]);
   const [cmpScreenIds, setCmpScreenIds] = useState<string[]>([]);
   const [cmpStartDate, setCmpStartDate] = useState(defaultToday);
   const [cmpEndDate, setCmpEndDate] = useState(defaultNextWeek);
@@ -104,6 +105,19 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
   const [cmpQrUrl, setCmpQrUrl] = useState('');
   const [cmpQrLabel, setCmpQrLabel] = useState('');
   const [qrPreviewUrl, setQrPreviewUrl] = useState('');
+
+  // Selected screens (cmpScreenIds) are the single source of truth; group
+  // checkbox state and saved group ids are always derived from them, so a
+  // group can never stay "selected" after its screens were unchecked (or the
+  // other way round). Group snapshots may contain displays that were deleted
+  // since, so only ids that exist right now count.
+  const existingScreenIds = useMemo(() => new Set(screens.map((s) => s.id)), [screens]);
+  const liveGroupScreenIds = (grp: ScreenGroup) =>
+    grp.screenIds.filter((id) => existingScreenIds.has(id));
+  const isGroupFullySelected = (grp: ScreenGroup) => {
+    const ids = liveGroupScreenIds(grp);
+    return ids.length > 0 && ids.every((id) => cmpScreenIds.includes(id));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +158,6 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
     setCmpDesc('');
     setCmpPriority('Normal');
     setCmpPlaylistId(playlists[0]?.id || '');
-    setCmpGroupIds([]);
     setCmpScreenIds([]);
     setCmpStartDate(today);
     setCmpEndDate(nextWeek);
@@ -163,8 +176,9 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
     setCmpDesc(cmp.description);
     setCmpPriority(cmp.priority);
     setCmpPlaylistId(cmp.playlistId);
-    setCmpGroupIds(cmp.targetGroupIds || []);
-    setCmpScreenIds(cmp.targetScreenIds || []);
+    // Drop target ids of displays that no longer exist, so the step-3 count
+    // and checkboxes always match the visible list.
+    setCmpScreenIds((cmp.targetScreenIds || []).filter((id) => existingScreenIds.has(id)));
     setCmpStartDate(cmp.startDate);
     setCmpEndDate(cmp.endDate);
     setCmpStartTime(cmp.startTime);
@@ -175,12 +189,14 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
   };
 
   const toggleGroupSelection = (grp: ScreenGroup) => {
-    const exists = cmpGroupIds.includes(grp.id);
-    if (exists) {
-      setCmpGroupIds((prev) => prev.filter((id) => id !== grp.id));
+    const grpScreenIds = liveGroupScreenIds(grp);
+    if (grpScreenIds.length === 0) return;
+    if (isGroupFullySelected(grp)) {
+      // Unchecking a group removes its screens from the selection too.
+      const remove = new Set(grpScreenIds);
+      setCmpScreenIds((prev) => prev.filter((id) => !remove.has(id)));
     } else {
-      setCmpGroupIds((prev) => [...prev, grp.id]);
-      setCmpScreenIds((prev) => Array.from(new Set([...prev, ...grp.screenIds])));
+      setCmpScreenIds((prev) => Array.from(new Set([...prev, ...grpScreenIds])));
     }
   };
 
@@ -245,10 +261,11 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
       startTime: cmpStartTime,
       endTime: cmpEndTime,
       targetScreenIds: cmpScreenIds,
-      targetGroupIds: cmpGroupIds,
+      // Save only groups that are fully covered by the current screen selection.
+      targetGroupIds: groups.filter(isGroupFullySelected).map((g) => g.id),
       status: targetStatus,
       priority: cmpPriority,
-      createdBy: 'Vinod Kumar Jain',
+      createdBy: currentUserName || 'Signed-in user',
       qrUrl: cmpQrUrl.trim() || undefined,
       qrLabel: cmpQrLabel.trim() || undefined,
     };
@@ -777,7 +794,7 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
                 <p className="text-xs font-bold text-[#290044]">Quick Select Screen Groups</p>
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {groups.map((grp) => {
-                    const checked = cmpGroupIds.includes(grp.id);
+                    const checked = isGroupFullySelected(grp);
                     return (
                       <label
                         key={grp.id}
@@ -796,7 +813,7 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
                         <div className="min-w-0">
                           <span className="font-semibold text-[#290044] block">{grp.name}</span>
                           <span className="text-[11px] text-[#645573]">
-                            {grp.screenIds.length} screens · {grp.description}
+                            {liveGroupScreenIds(grp).length} screens · {grp.description}
                           </span>
                         </div>
                       </label>

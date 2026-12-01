@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Cast,
   Check,
@@ -10,6 +10,7 @@ import {
   Film,
   Image as ImageIcon,
   ListVideo,
+  MapPin,
   Monitor,
   Play,
   Plus,
@@ -21,11 +22,11 @@ import {
   Tv,
 } from 'lucide-react';
 import { Campaign, MediaAsset, Playlist, ScreenDevice, ScreenGroup } from '../types/signage';
-import { CAMPUS_FLOORS } from '../data/mockSignageData';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { Modal } from '../components/ui/Modal';
 import { MediaThumbnail, formatDuration } from '../components/ui/MediaThumbnail';
 import { resolveActiveCampaignForScreen } from '../utils/campaignSchedule';
+import { adoptPairingApi, getPendingPairings, PendingPairing } from '../api/signageApi';
 
 interface ScreenManagementPageProps {
   screens: ScreenDevice[];
@@ -34,11 +35,21 @@ interface ScreenManagementPageProps {
   campaigns?: Campaign[];
   groups?: ScreenGroup[];
   openAddSignal: number;
+  /** Master building list (saved locations + everything screens use). */
+  campusBuildings?: string[];
+  /** Save a building name in the master location list so it stays in every dropdown. */
+  onAddBuilding?: (name: string) => void;
+  /** Remove an unused location from the master list. */
+  onRemoveBuilding?: (name: string) => void;
   onAddScreen: (screen: ScreenDevice) => void;
   onUpdateScreen: (screen: ScreenDevice) => void;
   onToggleActiveScreen: (id: string) => void;
   onDeleteScreen?: (id: string) => void;
   onLaunchPlayer?: (screenId: string, mode: 'kiosk' | 'cast') => void;
+  /** Toast helper from App — used by the live pairing modal. */
+  pushToast?: (text: string, tone?: 'info' | 'success' | 'error') => void;
+  /** Reload screens from the server right after a TV is adopted. */
+  onRefreshScreens?: () => Promise<void> | void;
 }
 
 export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
@@ -48,11 +59,16 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   campaigns = [],
   groups = [],
   openAddSignal,
+  campusBuildings = [],
+  onAddBuilding,
+  onRemoveBuilding,
   onAddScreen,
   onUpdateScreen,
   onToggleActiveScreen,
   onDeleteScreen,
   onLaunchPlayer,
+  pushToast,
+  onRefreshScreens,
 }) => {
   const [search, setSearch] = useState('');
   const [buildingFilter, setBuildingFilter] = useState('All');
@@ -62,8 +78,14 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   // Modals
   const [addOpen, setAddOpen] = useState(false);
   const [pairingOpen, setPairingOpen] = useState(false);
-  const [pairingCode, setPairingCode] = useState('DYP-84K');
-  const [pairingStatus, setPairingStatus] = useState<'waiting' | 'paired'>('waiting');
+  // Live pairing requests from TVs — codes the server issued, polled while the modal is open.
+  const [pendingPairings, setPendingPairings] = useState<PendingPairing[]>([]);
+  const [pairingError, setPairingError] = useState('');
+  const [adoptBusy, setAdoptBusy] = useState(false);
+  const [adoptForm, setAdoptForm] = useState<Record<string, { name: string; building: string; floor: string }>>({});
+  const [locationsOpen, setLocationsOpen] = useState(false);
+  const [newLocation, setNewLocation] = useState('');
+  const [locationError, setLocationError] = useState('');
 
   const [detailScreen, setDetailScreen] = useState<ScreenDevice | null>(null);
   const [connectScreen, setConnectScreen] = useState<ScreenDevice | null>(null);
@@ -81,9 +103,9 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   const [formId, setFormId] = useState('');
   const [formName, setFormName] = useState('');
   const [formBuilding, setFormBuilding] = useState('');
-  const [formFloor, setFormFloor] = useState('Ground Floor');
+  const [formFloor, setFormFloor] = useState('');
   const [formLocation, setFormLocation] = useState('');
-  const [formDeviceType, setFormDeviceType] = useState('LG webOS 55" Commercial');
+  const [formDeviceType, setFormDeviceType] = useState('');
   const [formPlaylistId, setFormPlaylistId] = useState(playlists[0]?.id || '');
   const [formError, setFormError] = useState('');
 
@@ -93,7 +115,30 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
     }
   }, [openAddSignal]);
 
-  const buildings = ['All', ...Array.from(new Set(screens.map((s) => s.building)))];
+  // While the pairing modal is open, poll the server for TVs waiting to be adopted.
+  const refreshPendingPairings = useCallback(async () => {
+    try {
+      setPendingPairings(await getPendingPairings());
+      setPairingError('');
+    } catch (err) {
+      setPairingError(err instanceof Error ? err.message : 'Cannot reach the server.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!pairingOpen) return;
+    refreshPendingPairings();
+    const t = window.setInterval(refreshPendingPairings, 4000);
+    return () => window.clearInterval(t);
+  }, [pairingOpen, refreshPendingPairings]);
+
+  // Master location list first, plus anything a screen currently uses.
+  const buildings = [
+    'All',
+    ...Array.from(new Set([...campusBuildings, ...screens.map((s) => s.building)]))
+      .filter((b) => b && b !== 'Unassigned building')
+      .sort((a, b) => a.localeCompare(b)),
+  ];
   const floors = ['All', ...Array.from(new Set(screens.map((s) => s.floor)))];
 
   const filteredScreens = screens.filter((s) => {
@@ -216,17 +261,19 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   };
 
   const openAddModal = () => {
+    // Suggest the next serial from the trailing number of existing screen IDs.
+    // The field stays editable, so a different ID can always be typed in by hand.
     const maxId = screens.reduce((max, s) => {
-      const match = s.id.match(/\d+/);
-      return match ? Math.max(max, parseInt(match[0], 10)) : max;
+      const match = s.id.match(/(\d+)\s*$/);
+      return match ? Math.max(max, parseInt(match[1], 10)) : max;
     }, 0);
     const nextNum = String(maxId + 1).padStart(3, '0');
     setFormId(`DYPIU-TV-${nextNum}`);
     setFormName('');
-    setFormBuilding(screens[0]?.building || '');
-    setFormFloor('Ground Floor');
+    setFormBuilding(screens[0]?.building || campusBuildings[0] || '');
+    setFormFloor(floors.find((f) => f !== 'All') || '');
     setFormLocation('');
-    setFormDeviceType('LG webOS 55" Commercial');
+    setFormDeviceType('');
     setFormPlaylistId(playlists[0]?.id || '');
     setFormError('');
     setAddOpen(true);
@@ -256,21 +303,24 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
       building: formBuilding.trim(),
       floor: formFloor,
       location: formLocation.trim() || `${formBuilding} ${formFloor}`,
-      deviceType: formDeviceType,
-      resolution: '3840 × 2160',
-      osVersion: 'Android TV 13',
-      playerAppVersion: '2.4.1',
-      connectionStatus: 'Online',
-      lastSeen: 'Just now',
-      lastHeartbeat: '2026-11-23 09:37:15',
+      deviceType: formDeviceType.trim() || 'Not reported',
+      // Everything below is reported by the TV itself once it first checks in
+      // with the server — nothing is invented here.
+      resolution: 'Not reported',
+      osVersion: 'Not reported',
+      playerAppVersion: '',
+      connectionStatus: 'Offline',
+      lastSeen: 'Never',
+      lastHeartbeat: 'Never',
       assignedPlaylistId: formPlaylistId || null,
-      currentMediaId: 'med-001',
-      ipAddress: `10.14.20.${130 + screens.length}`,
-      storageUsedPct: 18,
+      currentMediaId: null,
+      ipAddress: '',
+      storageUsedPct: 0,
       playbackError: null,
       isActive: true,
     };
     onAddScreen(created);
+    onAddBuilding?.(formBuilding.trim());
     setAddOpen(false);
   };
 
@@ -289,17 +339,42 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
       deviceType: formDeviceType,
       assignedPlaylistId: formPlaylistId || null,
     });
+    onAddBuilding?.(formBuilding.trim());
     setEditScreen(null);
   };
 
-  const regeneratePairingCode = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = 'DYP-';
-    for (let i = 0; i < 3; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
+  const toast = (text: string, tone?: 'info' | 'success' | 'error') => pushToast?.(text, tone);
+  const buildingOptions = buildings.filter((b) => b !== 'All');
+
+  // Real pairing: the TV already asked the server for this code. Claiming it calls
+  // /screens/pair-verify, which creates the screen row server-side and links the TV to it.
+  const adoptPendingTv = async (p: PendingPairing) => {
+    const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: 'Ground Floor' };
+    if (!f.name.trim()) {
+      toast('Give the screen a name first.', 'error');
+      return;
     }
-    setPairingCode(code);
-    setPairingStatus('waiting');
+    if (!f.building.trim()) {
+      toast('Choose or type a building for this screen.', 'error');
+      return;
+    }
+    setAdoptBusy(true);
+    try {
+      const res = await adoptPairingApi(p.code, {
+        screenName: f.name.trim(),
+        building: f.building.trim(),
+        floor: f.floor,
+        location: '',
+      });
+      toast(`${f.name.trim()} adopted as ${res.screenId}. The TV will connect within a few seconds.`, 'success');
+      onAddBuilding?.(f.building.trim());
+      await refreshPendingPairings();
+      await onRefreshScreens?.();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not adopt this TV.', 'error');
+    } finally {
+      setAdoptBusy(false);
+    }
   };
 
   return (
@@ -326,14 +401,23 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
           </a>
           <button
             type="button"
-            onClick={() => {
-              regeneratePairingCode();
-              setPairingOpen(true);
-            }}
+            onClick={() => setPairingOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#500071] text-[#500071] bg-white type-button hover:bg-[#FAF8FC] transition-colors whitespace-nowrap"
           >
             <QrCode className="w-4 h-4" />
-            Pairing code
+            Pair a TV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNewLocation('');
+              setLocationError('');
+              setLocationsOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#500071] text-[#500071] bg-white type-button hover:bg-[#FAF8FC] transition-colors whitespace-nowrap"
+          >
+            <MapPin className="w-4 h-4" />
+            Manage locations
           </button>
           <button
             type="button"
@@ -617,20 +701,20 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Floor</label>
-              <select
+              <input
+                list="screen-floor-options"
                 value={formFloor}
                 onChange={(e) => setFormFloor(e.target.value)}
+                placeholder="Type a new floor or choose an existing one"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              >
-                {(CAMPUS_FLOORS.includes(formFloor)
-                  ? CAMPUS_FLOORS
-                  : [...CAMPUS_FLOORS, formFloor]
-                ).map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </select>
+              />
+              <datalist id="screen-floor-options">
+                {(floors.includes(formFloor) ? floors : [...floors, formFloor])
+                  .filter((f) => f !== 'All' && f)
+                  .map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+              </datalist>
             </div>
           </div>
 
@@ -656,6 +740,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
                 type="text"
                 value={formDeviceType}
                 onChange={(e) => setFormDeviceType(e.target.value)}
+                placeholder='e.g., LG webOS 55" Commercial'
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
               />
             </div>
@@ -710,51 +795,188 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
         </form>
       </Modal>
 
-      {/* Pairing Code Modal */}
+      {/* Pair a TV Modal — live pairing requests from the server */}
       <Modal
         isOpen={pairingOpen}
         onClose={() => setPairingOpen(false)}
         title="Pair Android TV Signage Player"
-        subtitle="Simulated device provisioning — enter this code on the CampusCast TV Player app"
-        size="sm"
+        subtitle="The TV asks the server for a pairing code and shows it on screen — adopt that request below."
+        size="md"
       >
-        <div className="text-center space-y-5 py-2">
-          <div className="p-6 rounded-2xl bg-[#290044] text-white space-y-2">
-            <p className="text-xs text-[#EEE3B0]">6-Character Device Pairing Token</p>
-            <p className="text-3xl font-mono font-bold tracking-[0.25em] text-white">
-              {pairingCode}
-            </p>
-            <p className="text-[11px] text-white/70">Valid for 15 minutes · Realm: campus-tv</p>
-          </div>
+        <div className="space-y-3 py-1">
+          <datalist id="pair-building-options">
+            {buildingOptions.map((b) => (
+              <option key={b} value={b} />
+            ))}
+          </datalist>
 
-          {pairingStatus === 'paired' ? (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
-              Simulated handshake verified! Android TV player is ready to be saved under Add Screen.
+          {pairingError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+              {pairingError}
             </div>
-          ) : (
-            <p className="text-xs text-[#645573]">
-              Open CampusCast Player on the campus Android TV and type the token above to link it to this dashboard.
-            </p>
           )}
 
-          <div className="flex items-center justify-center gap-3">
+          {pendingPairings.length === 0 ? (
+            <div className="p-6 rounded-xl bg-[#FAF8FC] border border-[#E8E2EE] text-center space-y-3">
+              <p className="text-sm font-semibold text-[#290044]">No TV is requesting a pairing right now</p>
+              <p className="text-xs text-[#645573] leading-relaxed">
+                Open CampusCast Player on the campus Android TV — it asks the server for a pairing code and shows
+                it on screen. The request appears here within a few seconds and expires after 10 minutes. To
+                register a display without a TV in front of you, use “Add Screen” and type the Screen ID manually.
+              </p>
+              <button
+                type="button"
+                onClick={refreshPendingPairings}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E8E2EE] text-xs font-semibold text-[#290044] hover:bg-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Check again
+              </button>
+            </div>
+          ) : (
+            pendingPairings.map((p) => {
+              const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: 'Ground Floor' };
+              const set = (patch: Partial<typeof f>) =>
+                setAdoptForm((cur) => ({ ...cur, [p.code]: { ...f, ...patch } }));
+              return (
+                <div key={p.code} className="p-3 rounded-xl border border-amber-200 bg-[#FFFBEB] space-y-2">
+                  <p className="text-xs text-[#645573]">
+                    Pairing code <span className="font-mono font-bold text-[#290044]">{p.code}</span> from{' '}
+                    <span className="font-mono">{p.ipAddress || 'unknown IP'}</span> · {p.secondsLeft}s left
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={f.name}
+                      onChange={(e) => set({ name: e.target.value })}
+                      placeholder="Screen name (e.g. Hallway TV 2)"
+                      className="flex-1 min-w-40 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+                    />
+                    <input
+                      value={f.building}
+                      onChange={(e) => set({ building: e.target.value })}
+                      list="pair-building-options"
+                      placeholder="Building"
+                      className="w-36 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+                    />
+                    <input
+                      value={f.floor}
+                      onChange={(e) => set({ floor: e.target.value })}
+                      placeholder="Floor"
+                      className="w-28 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+                    />
+                    <button
+                      type="button"
+                      disabled={adoptBusy}
+                      onClick={() => adoptPendingTv(p)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#500071] text-white text-xs font-semibold hover:bg-[#8A2A78] disabled:opacity-60"
+                    >
+                      <Tv className="w-3.5 h-3.5" />
+                      Adopt TV
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+
+          <p className="text-[11px] text-[#8A7D96]">
+            This list refreshes automatically every few seconds while the window is open.
+          </p>
+        </div>
+      </Modal>
+
+      {/* Manage Campus Locations Modal */}
+      <Modal
+        isOpen={locationsOpen}
+        onClose={() => setLocationsOpen(false)}
+        title="Manage campus locations"
+        subtitle="Buildings added here appear in every location dropdown — on screen forms, filters, groups and the TV pairing flow."
+      >
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = newLocation.trim();
+              if (!name) return;
+              const exists = buildings
+                .filter((b) => b !== 'All')
+                .some((b) => b.trim().toLowerCase() === name.toLowerCase());
+              if (exists) {
+                setLocationError('That location is already in the list.');
+                return;
+              }
+              onAddBuilding?.(name);
+              setNewLocation('');
+              setLocationError('');
+            }}
+            className="flex items-end gap-3"
+          >
+            <label className="flex-1 space-y-1.5">
+              <span className="type-label block text-[#290044]">Add a location</span>
+              <input
+                type="text"
+                value={newLocation}
+                onChange={(e) => {
+                  setNewLocation(e.target.value);
+                  setLocationError('');
+                }}
+                placeholder="e.g. Library Block"
+                className="w-full px-3 py-2.5 text-sm bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78] focus:bg-white"
+              />
+            </label>
             <button
-              type="button"
-              onClick={regeneratePairingCode}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E8E2EE] text-xs font-semibold text-[#290044] hover:bg-[#FAF8FC]"
+              type="submit"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#500071] text-white type-button hover:bg-[#8A2A78] transition-colors whitespace-nowrap"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              New Code
+              <Plus className="w-4 h-4" />
+              Add
             </button>
-            <button
-              type="button"
-              onClick={() => setPairingStatus('paired')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#500071] text-white text-xs font-semibold hover:bg-[#8A2A78]"
-            >
-              <Monitor className="w-3.5 h-3.5" />
-              Simulate TV Handshake
-            </button>
+          </form>
+          {locationError && <p className="type-support text-red-600">{locationError}</p>}
+
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {buildings.filter((b) => b !== 'All').length === 0 && (
+              <p className="type-support text-[#645573]">
+                No locations yet. Add one above, or save a screen, group or TV with a building
+                name — it gets saved here automatically.
+              </p>
+            )}
+            {buildings
+              .filter((b) => b !== 'All')
+              .map((b) => {
+                const usedBy = screens.filter(
+                  (s) => s.building.trim().toLowerCase() === b.trim().toLowerCase()
+                ).length;
+                return (
+                  <div
+                    key={b}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#290044] truncate">{b}</p>
+                      <p className="type-support text-[#645573]">
+                        {usedBy === 0 ? 'Not in use' : `${usedBy} screen${usedBy === 1 ? '' : 's'} here`}
+                      </p>
+                    </div>
+                    {usedBy === 0 && onRemoveBuilding && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBuilding(b)}
+                        title="Remove this location from the list"
+                        className="p-2 rounded-lg text-[#645573] hover:text-red-600 hover:bg-red-50 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
           </div>
+
+          <p className="type-support text-[#645573]">
+            Tip: forms save their building here automatically, so you only ever type a new
+            location once. A location in use by a screen cannot be removed.
+          </p>
         </div>
       </Modal>
 

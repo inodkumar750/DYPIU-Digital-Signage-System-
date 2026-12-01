@@ -8,13 +8,6 @@ interface LoginPageProps {
   onOpenTvMode: () => void;
 }
 
-const DEMO_ACCOUNTS = [
-  { label: 'Super Admin', email: 'vinod.jain@dypiu.ac.in', role: 'Full access' },
-  { label: 'Content Manager', email: 'sunita.rao@dypiu.ac.in', role: 'Media & Playlists' },
-  { label: 'IT Admin', email: 'rajesh.sharma@dypiu.ac.in', role: 'Screens & Monitoring' },
-  { label: 'Monitoring User', email: 'amit.verma@dypiu.ac.in', role: 'Read & Reports' },
-];
-
 export const LoginPage: React.FC<LoginPageProps> = ({
   onLoginSuccess,
   onOpenTvMode,
@@ -153,44 +146,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
-
-          {/* Role-Based Access Quick Choose */}
-          <div className="pt-4 border-t border-[#E2E8F0] space-y-2.5">
-            <div className="flex items-center justify-between text-[11px] text-[#64748B]">
-              <span className="font-semibold text-[#0F172A]">
-                Role-based access (choose role)
-              </span>
-              <span>Use your account password</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const selected = email.trim().toLowerCase() === acc.email.toLowerCase();
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword('');
-                      setError('');
-                    }}
-                    className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-                      selected
-                        ? 'border-[#131E3A] bg-[#EBF1FC]'
-                        : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#F59E0B] hover:bg-[#FFFBEB]/60'
-                    }`}
-                  >
-                    <span className="block text-xs font-semibold text-[#0F172A]">
-                      {acc.label}
-                    </span>
-                    <span className="block text-[11px] text-[#64748B] truncate">
-                      {acc.role}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
           {/* Bottom TV Mode Bypass Link */}
           <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-between text-xs text-[#64748B]">

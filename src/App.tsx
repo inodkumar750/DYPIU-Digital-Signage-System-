@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityEvent,
   Campaign,
@@ -14,18 +14,16 @@ import {
   UserAccount,
 } from './types/signage';
 import {
-  ARCHIVED_LIBRARY_OFFSET,
-  INITIAL_ACTIVITIES,
-  INITIAL_CAMPAIGNS,
-  INITIAL_MEDIA_ASSETS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PLAYLISTS,
-  INITIAL_PUBLISH_JOBS,
-  INITIAL_SCREENS,
-  INITIAL_SCREEN_GROUPS,
-  INITIAL_SETTINGS,
-  INITIAL_USERS,
-} from './data/mockSignageData';
+  DEFAULT_SETTINGS,
+  EMPTY_ACTIVITIES,
+  EMPTY_CAMPAIGNS,
+  EMPTY_MEDIA_ASSETS,
+  EMPTY_NOTIFICATIONS,
+  EMPTY_PLAYLISTS,
+  EMPTY_SCREENS,
+  EMPTY_SCREEN_GROUPS,
+  EMPTY_USERS,
+} from './data/defaultState';
 import { NAV_ITEMS, Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { ToastContainer, ToastMessage } from './components/ui/Toast';
@@ -108,7 +106,7 @@ export default function App() {
   const forcePair = urlParams?.get('pair') === '1';
   const tvId = forcePair ? '' : tvParam || (isKioskParam ? storedScreenId : '');
   const needsPairing = isKioskParam && !tvId;
-  const [launchScreenId, setLaunchScreenId] = useState<string>(tvId || 'DYPIU-TV-001');
+  const [launchScreenId, setLaunchScreenId] = useState<string>(tvId);
 
   useEffect(() => {
     if (isKioskParam && tvParam) {
@@ -140,18 +138,33 @@ export default function App() {
     }
   });
 
-  // Domain State (Phase 1 Local Prototype State)
-  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>(INITIAL_MEDIA_ASSETS);
-  const [playlists, setPlaylists] = useState<Playlist[]>(INITIAL_PLAYLISTS);
-  const [campaigns, setCampaigns] = useState<Campaign[]>(INITIAL_CAMPAIGNS);
-  const [screens, setScreens] = useState<ScreenDevice[]>(INITIAL_SCREENS);
-  const [groups, setGroups] = useState<ScreenGroup[]>(INITIAL_SCREEN_GROUPS);
+  // Domain State — starts empty and is filled from the API; empty means "nothing on record yet".
+  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>(EMPTY_MEDIA_ASSETS);
+  const [playlists, setPlaylists] = useState<Playlist[]>(EMPTY_PLAYLISTS);
+  const [campaigns, setCampaigns] = useState<Campaign[]>(EMPTY_CAMPAIGNS);
+  const [screens, setScreens] = useState<ScreenDevice[]>(EMPTY_SCREENS);
+  const [groups, setGroups] = useState<ScreenGroup[]>(EMPTY_SCREEN_GROUPS);
   const [publishJobs, setPublishJobs] = useState<PublishJob[]>([]);
-  const [users, setUsers] = useState<UserAccount[]>(INITIAL_USERS);
-  const [activities, setActivities] = useState<ActivityEvent[]>(INITIAL_ACTIVITIES);
+  const [users, setUsers] = useState<UserAccount[]>(EMPTY_USERS);
+  const [activities, setActivities] = useState<ActivityEvent[]>(EMPTY_ACTIVITIES);
   const [notifications, setNotifications] =
-    useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [settings, setSettings] = useState<UniversitySettings>(INITIAL_SETTINGS);
+    useState<NotificationItem[]>(EMPTY_NOTIFICATIONS);
+  const [settings, setSettings] = useState<UniversitySettings>(DEFAULT_SETTINGS);
+
+  // Campus buildings for every dropdown: the saved master location list plus any
+  // building currently used by a screen or group, so names added once always show up.
+  const campusBuildings = useMemo(() => {
+    const names = new Map<string, string>(); // lowercased key -> first spelling typed
+    const addName = (raw?: string) => {
+      const b = raw?.trim();
+      if (!b || b.toLowerCase() === 'unassigned building') return;
+      if (!names.has(b.toLowerCase())) names.set(b.toLowerCase(), b);
+    };
+    (settings.campusLocations || []).forEach(addName);
+    screens.forEach((s) => addName(s.building));
+    groups.forEach((g) => addName(g.building));
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
+  }, [settings.campusLocations, screens, groups]);
 
   // Signals to trigger creation modals when coming from Dashboard Quick Actions
   const [uploadMediaSignal, setUploadMediaSignal] = useState(0);
@@ -511,78 +524,79 @@ export default function App() {
     pushToast('Screen group removed.');
   };
 
-  // Publishing Simulation
-  const runSimulatedPublishProgress = (jobId: string, targetIds: string[]) => {
-    const t1 = window.setTimeout(() => {
-      setPublishJobs((prev) =>
-        prev.map((j) =>
-          j.id === jobId ? { ...j, status: 'Publishing', progressPct: 55 } : j
-        )
-      );
-    }, 650);
+  // Publishing — real server dispatch. The /publishing/dispatch endpoint validates the
+  // campaign/playlist/targets against MySQL, activates the campaign, sets the playlist on
+  // the target screens and writes the job row; TVs pick the content up on their next manifest fetch.
+  const refreshPublishJobs = async () => {
+    try {
+      setPublishJobs(await getPublishJobs());
+      return true;
+    } catch (err) {
+      console.error('API Error:', err);
+      return false;
+    }
+  };
 
-    const t2 = window.setTimeout(() => {
-      const onlineCount = targetIds.filter(
-        (sid) => screens.find((s) => s.id === sid)?.connectionStatus === 'Online'
-      ).length;
-      const failedCount = targetIds.length - onlineCount;
-      setPublishJobs((prev) =>
-        prev.map((j) =>
-          j.id === jobId
-            ? {
-                ...j,
-                status: failedCount > 0 ? 'Failed' : 'Published',
-                progressPct: 100,
-                successCount: onlineCount,
-                failedCount,
-                errorMessage:
-                  failedCount > 0
-                    ? `${failedCount} target screen(s) currently offline`
-                    : undefined,
-              }
-            : j
-        )
+  const handleTriggerPublish = async (campaign: Campaign) => {
+    const pl = playlists.find((p) => p.id === campaign.playlistId);
+    const now = new Date();
+    const tempId = `pub-pending-${campaign.id}`;
+    // Honest "in flight" row — replaced by the real job rows once the server answers.
+    setPublishJobs((prev) => [
+      {
+        id: tempId,
+        campaignId: campaign.id,
+        campaignName: campaign.name,
+        playlistId: campaign.playlistId,
+        playlistName: pl?.name || 'Playlist',
+        targetScreenIds: campaign.targetScreenIds,
+        publicationDate: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${now.toTimeString().slice(0, 5)}`,
+        status: 'Pending',
+        successCount: 0,
+        failedCount: 0,
+        progressPct: 5,
+        initiatedBy: authUser?.name || 'Signed-in user',
+      },
+      ...prev,
+    ]);
+
+    try {
+      const result = await dispatchPublishApi(campaign.id, campaign.targetScreenIds);
+      if (!(await refreshPublishJobs())) {
+        // Server answered but the job list reload failed — settle the row from the response.
+        setPublishJobs((prev) =>
+          prev.map((j) =>
+            j.id === tempId
+              ? {
+                  ...j,
+                  id: result.jobId || j.id,
+                  status: 'Published' as const,
+                  progressPct: 100,
+                  successCount: result.onlineCount,
+                  failedCount: result.offlineCount,
+                }
+              : j
+          )
+        );
+      }
+      appendActivity('publish', `Dispatched "${campaign.name}"`, result.message);
+      pushToast(result.message, 'success');
+    } catch (err: any) {
+      // Nothing was dispatched — remove the placeholder and tell the user honestly.
+      setPublishJobs((prev) => prev.filter((j) => j.id !== tempId));
+      appendActivity(
+        'publish',
+        `Dispatch failed for "${campaign.name}"`,
+        err?.message || 'Server unreachable'
       );
       pushToast(
-        failedCount > 0
-          ? `Simulated dispatch finished with ${failedCount} offline screen(s).`
-          : `Simulated dispatch complete across ${onlineCount} screen(s).`,
-        failedCount > 0 ? 'info' : 'success'
+        `Could not dispatch "${campaign.name}": ${err?.message || 'server unreachable'}`,
+        'error'
       );
-    }, 1500);
-
-    timersRef.current.push(t1, t2);
+    }
   };
 
-  const handleTriggerPublish = (campaign: Campaign) => {
-    const pl = playlists.find((p) => p.id === campaign.playlistId);
-    const jobId = `pub-${Date.now().toString().slice(-4)}`;
-    const newJob: PublishJob = {
-      id: jobId,
-      campaignId: campaign.id,
-      campaignName: campaign.name,
-      playlistId: campaign.playlistId,
-      playlistName: pl?.name || 'Default Playlist',
-      targetScreenIds: campaign.targetScreenIds,
-      publicationDate: '2026-11-23 09:37',
-      status: 'Pending',
-      successCount: 0,
-      failedCount: 0,
-      progressPct: 15,
-      initiatedBy: 'Vinod Kumar Jain',
-    };
-    setPublishJobs((prev) => [newJob, ...prev]);
-    appendActivity(
-      'publish',
-      `Dispatched "${campaign.name}"`,
-      `Queued ${campaign.targetScreenIds.length} screens (simulated)`
-    );
-    pushToast(`Queued simulated publish job for "${campaign.name}".`);
-    runSimulatedPublishProgress(jobId, campaign.targetScreenIds);
-    dispatchPublishApi(campaign, pl?.name || 'Default Playlist').catch((err) => console.error('API Error:', err));
-  };
-
-  const handleRetryPublishJob = (jobId: string) => {
+  const handleRetryPublishJob = async (jobId: string) => {
     const job = publishJobs.find((j) => j.id === jobId);
     if (!job) return;
     setPublishJobs((prev) =>
@@ -592,8 +606,40 @@ export default function App() {
           : j
       )
     );
-    pushToast(`Retrying failed screens for job ${jobId} (simulated)...`);
-    runSimulatedPublishProgress(jobId, job.targetScreenIds);
+    try {
+      // Re-dispatch the same campaign against the same targets; the server re-resolves
+      // everything from the database and writes a fresh job row.
+      const result = await dispatchPublishApi(job.campaignId, job.targetScreenIds);
+      if (!(await refreshPublishJobs())) {
+        setPublishJobs((prev) => [
+          {
+            ...job,
+            status: 'Published' as const,
+            progressPct: 100,
+            successCount: result.onlineCount,
+            failedCount: result.offlineCount,
+            errorMessage: undefined,
+          },
+          ...prev.filter((j) => j.id !== jobId),
+        ]);
+      }
+      appendActivity('publish', `Retried "${job.campaignName}"`, result.message);
+      pushToast(result.message, 'success');
+    } catch (err: any) {
+      setPublishJobs((prev) =>
+        prev.map((j) =>
+          j.id === jobId
+            ? {
+                ...j,
+                status: 'Failed',
+                progressPct: 100,
+                errorMessage: err?.message || 'Server unreachable',
+              }
+            : j
+        )
+      );
+      pushToast(`Retry failed: ${err?.message || 'server unreachable'}`, 'error');
+    }
   };
 
   // Users & Settings Handlers
@@ -800,9 +846,31 @@ export default function App() {
     pushToast('Saved platform settings to MySQL database.', 'success');
   };
 
+  // Location master list: a building saved once stays in every dropdown (see campusBuildings).
+  const addCampusBuilding = (name: string) => {
+    const clean = name.trim();
+    if (!clean || clean.toLowerCase() === 'unassigned building') return;
+    const master = settings.campusLocations || [];
+    if (master.some((b) => b.trim().toLowerCase() === clean.toLowerCase())) return;
+    const updated: UniversitySettings = { ...settings, campusLocations: [...master, clean] };
+    setSettings(updated);
+    saveSettingsApi(updated).catch((err) => console.error('API Error:', err));
+  };
+
+  const removeCampusBuilding = (name: string) => {
+    const master = settings.campusLocations || [];
+    if (!master.some((b) => b.trim().toLowerCase() === name.trim().toLowerCase())) return;
+    const updated: UniversitySettings = {
+      ...settings,
+      campusLocations: master.filter((b) => b.trim().toLowerCase() !== name.trim().toLowerCase()),
+    };
+    setSettings(updated);
+    saveSettingsApi(updated).catch((err) => console.error('API Error:', err));
+  };
+
   const currentNav = NAV_ITEMS.find((item) => item.id === activeRoute) || NAV_ITEMS[0];
   const offlineCount = screens.filter((s) => s.connectionStatus === 'Offline').length;
-  const totalMediaCount = ARCHIVED_LIBRARY_OFFSET + mediaAssets.length;
+  const totalMediaCount = mediaAssets.length;
 
   if (needsPairing) return <TvPairingPage />;
 
@@ -906,6 +974,7 @@ export default function App() {
             <MediaLibraryPage
               mediaAssets={mediaAssets}
               playlists={playlists}
+              currentUserName={authUser?.name}
               openUploadSignal={uploadMediaSignal}
               onAddMedia={handleAddMedia}
               onUpdateMedia={handleUpdateMedia}
@@ -921,6 +990,7 @@ export default function App() {
               mediaAssets={mediaAssets}
               campaigns={campaigns}
               groups={groups}
+              currentUserName={authUser?.name}
               openCreateSignal={createPlaylistSignal}
               onSavePlaylist={handleSavePlaylist}
               onDeletePlaylist={handleDeletePlaylist}
@@ -936,6 +1006,7 @@ export default function App() {
               playlists={playlists}
               screens={screens}
               groups={groups}
+              currentUserName={authUser?.name}
               openWizardSignal={createCampaignSignal}
               onSaveCampaign={handleSaveCampaign}
               onUpdateStatus={handleUpdateCampaignStatus}
@@ -951,10 +1022,15 @@ export default function App() {
               campaigns={campaigns}
               groups={groups}
               openAddSignal={addScreenSignal}
+              campusBuildings={campusBuildings}
+              onAddBuilding={addCampusBuilding}
+              onRemoveBuilding={removeCampusBuilding}
               onAddScreen={handleAddScreen}
               onUpdateScreen={handleUpdateScreen}
               onToggleActiveScreen={handleToggleActiveScreen}
               onDeleteScreen={handleDeleteScreen}
+              pushToast={pushToast}
+              onRefreshScreens={refreshScreensLive}
               onLaunchPlayer={(screenId, mode) => {
                 setLaunchScreenId(screenId);
                 setLaunchKioskMode(mode === 'kiosk');
@@ -969,6 +1045,8 @@ export default function App() {
               groups={groups}
               screens={screens}
               playlists={playlists}
+              campusBuildings={campusBuildings}
+              onAddBuilding={addCampusBuilding}
               onSaveGroup={handleSaveGroup}
               onDeleteGroup={handleDeleteGroup}
             />
@@ -990,6 +1068,7 @@ export default function App() {
               screens={screens}
               playlists={playlists}
               mediaAssets={mediaAssets}
+              campusBuildings={campusBuildings}
               onSimulateReconnect={handleSimulateReconnect}
               onPollHeartbeats={async () => {
                 await refreshScreensLive();
@@ -1002,6 +1081,8 @@ export default function App() {
             <ControlCenterPage
               screens={screens}
               groups={groups}
+              campusBuildings={campusBuildings}
+              onAddBuilding={addCampusBuilding}
               onRefreshScreens={refreshScreensLive}
               pushToast={pushToast}
             />
@@ -1038,24 +1119,24 @@ export default function App() {
         </main>
       </div>
 
-      {/* Help & Prototype Info Modal */}
+      {/* Help Modal */}
       <Modal
         isOpen={helpOpen}
         onClose={() => setHelpOpen(false)}
-        title="CampusCast Prototype Guide"
-        subtitle="Phase 1 Frontend UI/UX Prototype — Local Sample Data Mode"
+        title="NEXORA Signage — Getting Started"
+        subtitle="Production CMS — all data is stored on the NEXORA server"
         size="md"
       >
         <div className="space-y-4 text-xs text-[#645573] leading-relaxed">
           <p>
-            <strong className="text-[#290044]">Simulated Frontend Environment:</strong> All media uploads, playlist reordering, campaign scheduling, pairing codes, and publishing dispatches run in local React state for UI/UX validation.
+            <strong className="text-[#290044]">Live server data:</strong> Media uploads, playlists, campaigns, schedules, pairing codes and publishing all persist to the NEXORA API (MySQL + the dynamic uploads folder). Empty lists mean nothing has been created yet — add content and it appears on the paired TVs.
           </p>
           <div className="p-3.5 rounded-xl bg-[#FAF8FC] border border-[#E8E2EE] space-y-1.5">
-            <p className="font-semibold text-[#290044]">Phase 2 Integration Architecture Ready:</p>
+            <p className="font-semibold text-[#290044]">First steps:</p>
             <ul className="list-disc pl-4 space-y-1">
-              <li>TypeScript domain models isolated in <code className="font-mono text-[#500071]">src/types/signage.ts</code></li>
-              <li>Sample datasets separated in <code className="font-mono text-[#500071]">src/data/mockSignageData.ts</code></li>
-              <li>Ready to bind to Node.js REST APIs, MySQL persistence, Keycloak SSO, and Android TV Player heartbeats</li>
+              <li>Upload posters and videos under <strong>Media Library</strong>, then build <strong>Playlists</strong></li>
+              <li>Register TVs under <strong>Screen Management</strong> with a pairing code (the Screen ID is suggested serially and can be typed in by hand)</li>
+              <li>Set your university name, campus locations and playback defaults under <strong>Settings</strong></li>
             </ul>
           </div>
           <div className="flex justify-end">

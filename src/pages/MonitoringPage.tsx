@@ -18,6 +18,8 @@ interface MonitoringPageProps {
   screens: ScreenDevice[];
   playlists: Playlist[];
   mediaAssets: MediaAsset[];
+  /** Master building list (saved locations + everything screens use). */
+  campusBuildings?: string[];
   onSimulateReconnect: (screenId: string) => void;
   onPollHeartbeats?: () => Promise<void> | void;
 }
@@ -26,6 +28,7 @@ export const MonitoringPage: React.FC<MonitoringPageProps> = ({
   screens,
   playlists,
   mediaAssets,
+  campusBuildings = [],
   onSimulateReconnect,
   onPollHeartbeats,
 }) => {
@@ -51,7 +54,13 @@ export const MonitoringPage: React.FC<MonitoringPageProps> = ({
   const offlineDevices = screens.filter((s) => s.connectionStatus === 'Offline').length;
   const playbackErrors = screens.filter((s) => Boolean(s.playbackError)).length;
 
-  const buildings = ['All', ...Array.from(new Set(screens.map((s) => s.building)))];
+  // Master location list first, plus anything a screen currently uses.
+  const buildings = [
+    'All',
+    ...Array.from(new Set([...campusBuildings, ...screens.map((s) => s.building)]))
+      .filter((b) => b && b !== 'Unassigned building')
+      .sort((a, b) => a.localeCompare(b)),
+  ];
 
   const filtered = screens.filter((s) => {
     const matchesBuilding = buildingFilter === 'All' || s.building === buildingFilter;

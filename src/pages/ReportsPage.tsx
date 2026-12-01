@@ -6,7 +6,7 @@ import {
   PublishJob,
   ScreenDevice,
 } from '../types/signage';
-import { CAMPAIGN_PERFORMANCE_SERIES } from '../data/mockSignageData';
+import { EMPTY_CAMPAIGN_PERFORMANCE_SERIES } from '../data/defaultState';
 import { CampaignPerformanceChart, HorizontalBarChart } from '../components/ui/Charts';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
@@ -149,7 +149,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               Total playback cycles recorded across active university Smart TVs.
             </p>
           </div>
-          <CampaignPerformanceChart data={CAMPAIGN_PERFORMANCE_SERIES} />
+          <CampaignPerformanceChart data={EMPTY_CAMPAIGN_PERFORMANCE_SERIES} />
         </section>
 
         <div className="space-y-6">

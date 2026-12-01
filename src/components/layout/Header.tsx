@@ -21,7 +21,6 @@ import {
   ScreenDevice,
   UserAccount,
 } from '../../types/signage';
-import { ADMIN_AVATAR_URL } from '../../data/mockSignageData';
 
 interface HeaderProps {
   pageTitle: string;
@@ -346,7 +345,7 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={onOpenHelp}
-          aria-label="Help and prototype documentation"
+          aria-label="Help and getting started"
           className="p-2.5 rounded-lg border border-[#E6E0EC] text-[#290044] hover:bg-[#FAF8FC] hover:border-[#8A2A78]/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A2A78]"
         >
           <HelpCircle className="w-4 h-4" />
@@ -359,9 +358,9 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => setProfileOpen((prev) => !prev)}
             className="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-lg border border-[#E6E0EC] hover:bg-[#FAF8FC] hover:border-[#8A2A78]/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A2A78]"
           >
-            {currentUser?.email === 'vinod.jain@dypiu.ac.in' || currentUser?.avatarUrl ? (
+            {currentUser?.avatarUrl ? (
               <img
-                src={currentUser?.avatarUrl || ADMIN_AVATAR_URL}
+                src={currentUser.avatarUrl}
                 alt={currentUser?.name || 'User'}
                 referrerPolicy="no-referrer"
                 className="w-8 h-8 rounded-md object-cover border border-[#E6E0EC]"
@@ -377,10 +376,10 @@ export const Header: React.FC<HeaderProps> = ({
             )}
             <div className="hidden sm:block text-left leading-tight">
               <span className="block text-[13px] font-semibold text-[#290044] whitespace-nowrap">
-                {currentUser?.name || 'Vinod Kumar Jain'}
+                {currentUser?.name || 'Signed-in user'}
               </span>
               <span className="block text-[12px] text-[#645573] whitespace-nowrap">
-                {currentUser?.role || 'Super Administrator'}
+                {currentUser?.role || 'No role set'}
               </span>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-[#645573] hidden sm:block" />
@@ -390,13 +389,13 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="absolute right-0 mt-2 w-64 bg-white border border-[#E6E0EC] rounded-xl shadow-lg overflow-hidden z-40">
               <div className="px-4 py-3 border-b border-[#E6E0EC] bg-[#FAF8FC]">
                 <p className="text-[13px] font-semibold text-[#290044]">
-                  {currentUser?.name || 'Vinod Kumar Jain'}
+                  {currentUser?.name || 'Signed-in user'}
                 </p>
                 <p className="text-[12px] text-[#645573] truncate">
-                  {currentUser?.email || 'vinod.jain@dypiu.ac.in'}
+                  {currentUser?.email || 'No e-mail on file'}
                 </p>
                 <p className="mt-1.5 text-[12px] text-[#500071] font-medium">
-                  {currentUser?.role || 'Super Administrator'} · Live MySQL Session
+                  {currentUser?.role || 'No role set'} · Server session
                 </p>
               </div>
               <div className="p-1.5 space-y-0.5">

@@ -184,6 +184,11 @@ export interface UniversitySettings {
   defaultImageDurationSeconds: number;
   defaultTransition: 'Fade' | 'Slide' | 'Cut';
   showTvTicker?: boolean;
+  /**
+   * Master list of campus building/location names. A name saved here stays in every
+   * building dropdown forever, even after the last screen that used it is deleted.
+   */
+  campusLocations?: string[];
   /** Bottom bar on the TV player, edited from Notifications → "TV Bar Notification Setting". */
   tvBar?: {
     /** Custom ticker text. Empty/undefined = show the automatic playlist/slide text. */

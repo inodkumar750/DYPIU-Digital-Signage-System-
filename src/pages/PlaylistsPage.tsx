@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   DndContext,
@@ -59,6 +59,7 @@ interface PlaylistsPageProps {
   mediaAssets: MediaAsset[];
   campaigns?: Campaign[];
   groups?: ScreenGroup[];
+  currentUserName?: string;
   openCreateSignal: number;
   onSavePlaylist: (playlist: Playlist) => void;
   onDeletePlaylist: (id: string) => void;
@@ -73,6 +74,7 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
   mediaAssets,
   campaigns = [],
   groups = [],
+  currentUserName,
   openCreateSignal,
   onSavePlaylist,
   onDeletePlaylist,
@@ -97,7 +99,6 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
   const [schedName, setSchedName] = useState('');
   const [schedBuilding, setSchedBuilding] = useState('All');
   const [schedFloor, setSchedFloor] = useState('All');
-  const [schedGroupIds, setSchedGroupIds] = useState<string[]>([]);
   const [schedScreenIds, setSchedScreenIds] = useState<string[]>([]);
   const [schedStartDate, setSchedStartDate] = useState(() => getLocalDateStr());
   const [schedEndDate, setSchedEndDate] = useState(() => getLocalDateStr(new Date(Date.now() + 7 * 86400000)));
@@ -107,6 +108,18 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
   const [schedQrUrl, setSchedQrUrl] = useState('');
   const [schedQrLabel, setSchedQrLabel] = useState('');
   const [schedError, setSchedError] = useState('');
+
+  // Group chips are derived from the selected screens (single source of
+  // truth), so a chip can never stay active after its screens were removed
+  // from the selection (or the other way round). Group snapshots may contain
+  // displays that were deleted since, so only existing ids count.
+  const existingScreenIds = useMemo(() => new Set(screens.map((s) => s.id)), [screens]);
+  const liveGroupScreenIds = (grp: ScreenGroup) =>
+    grp.screenIds.filter((id) => existingScreenIds.has(id));
+  const isGroupFullyScheduled = (grp: ScreenGroup) => {
+    const ids = liveGroupScreenIds(grp);
+    return ids.length > 0 && ids.every((id) => schedScreenIds.includes(id));
+  };
 
   // Editor State
   const [name, setName] = useState('');
@@ -342,7 +355,6 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
     setSchedName(`${pl.name} Schedule`);
     setSchedBuilding('All');
     setSchedFloor('All');
-    setSchedGroupIds([]);
     setSchedScreenIds(linked);
     setSchedStartDate(today);
     setSchedEndDate(nextWeek);
@@ -384,10 +396,11 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
       startTime: schedStartTime,
       endTime: schedEndTime,
       targetScreenIds: schedScreenIds,
-      targetGroupIds: schedGroupIds,
+      // Only groups fully covered by the chosen screens count as targets.
+      targetGroupIds: groups.filter(isGroupFullyScheduled).map((g) => g.id),
       status: statusComputed,
       priority: schedPriority,
-      createdBy: 'Vinod Kumar Jain',
+      createdBy: currentUserName || 'Signed-in user',
       qrUrl: schedQrUrl.trim() || undefined,
       qrLabel: schedQrLabel.trim() || undefined,
     };
@@ -1006,7 +1019,7 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
                   setName(e.target.value);
                   setEditorError('');
                 }}
-                placeholder="e.g., Building A Entrance Morning Loop"
+                placeholder="e.g., Main Gate Lobby Morning Loop"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
               />
             </div>
@@ -1614,18 +1627,23 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
                 {groups.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {groups.map((grp) => {
-                      const activeGrp = schedGroupIds.includes(grp.id);
+                      const activeGrp = isGroupFullyScheduled(grp);
+                      const grpScreenIds = liveGroupScreenIds(grp);
                       return (
                         <button
                           key={grp.id}
                           type="button"
                           onClick={() => {
+                            if (grpScreenIds.length === 0) return;
                             if (activeGrp) {
-                              setSchedGroupIds((prev) => prev.filter((id) => id !== grp.id));
-                            } else {
-                              setSchedGroupIds((prev) => [...prev, grp.id]);
+                              // Un-pinning a group also removes its screens.
+                              const remove = new Set(grpScreenIds);
                               setSchedScreenIds((prev) =>
-                                Array.from(new Set([...prev, ...grp.screenIds]))
+                                prev.filter((id) => !remove.has(id))
+                              );
+                            } else {
+                              setSchedScreenIds((prev) =>
+                                Array.from(new Set([...prev, ...grpScreenIds]))
                               );
                             }
                           }}
@@ -1635,7 +1653,7 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
                               : 'bg-white text-[#500071] border-[#E8E2EE] hover:border-[#8A2A78]'
                           }`}
                         >
-                          Group: {grp.name} ({grp.screenIds.length})
+                          Group: {grp.name} ({grpScreenIds.length})
                         </button>
                       );
                     })}

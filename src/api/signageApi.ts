@@ -347,13 +347,34 @@ export async function getPublishJobs(): Promise<PublishJob[]> {
   return (await request('/publishing/jobs')).data || [];
 }
 
-export async function dispatchPublishApi(campaign: Campaign, _playlistName: string): Promise<void> {
-  // The server resolves names / targets from the database; only the campaign id (+ optional screen override) is sent.
-  await request('/publishing/dispatch', {
+export interface DispatchResult {
+  jobId: string;
+  status: string;
+  onlineCount: number;
+  offlineCount: number;
+  message: string;
+}
+
+/**
+ * Real dispatch. The server validates the campaign/playlist/targets against the database,
+ * activates the campaign, sets the playlist on the target screens and writes the publish job.
+ * Throws ApiError when the dispatch fails — the caller decides what the user sees.
+ */
+export async function dispatchPublishApi(
+  campaignId: string,
+  targetScreenIds?: string[]
+): Promise<DispatchResult> {
+  const r = await request('/publishing/dispatch', {
     method: 'POST',
-    body: { campaignId: campaign.id, targetScreenIds: campaign.targetScreenIds },
-    ...NOTIFY,
+    body: targetScreenIds ? { campaignId, targetScreenIds } : { campaignId },
   });
+  return {
+    jobId: String(r.jobId || ''),
+    status: String(r.status || 'Published'),
+    onlineCount: Number(r.onlineCount || 0),
+    offlineCount: Number(r.offlineCount || 0),
+    message: String(r.message || 'Content dispatched.'),
+  };
 }
 
 /* ───────────────────────── USERS & AUTH ───────────────────────── */
