@@ -1,0 +1,3 @@
+# Keeps this folder in git after the bundled mock media was removed.
+# The server serves /src/assets statically and the Dockerfile COPYs this
+# folder, so the directory must exist even when it holds no files.

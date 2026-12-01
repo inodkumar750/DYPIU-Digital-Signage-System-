@@ -1514,7 +1514,10 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
                 display: 'block',
               }}
               onError={(e) => {
-                e.currentTarget.src = '/src/assets/images/media_admissions_poster_1795455460163.jpg';
+                // Neutral placeholder so a missing upload never becomes a broken-image icon or a retry loop.
+                e.currentTarget.onerror = null;
+                e.currentTarget.src =
+                  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'><rect width='16' height='9' fill='%23290044'/></svg>";
               }}
             />
           )}
