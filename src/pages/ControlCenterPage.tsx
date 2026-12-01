@@ -152,6 +152,12 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({
     [campusBuildings, buildings]
   );
 
+  // Prefill adopt floor with one the campus already uses instead of inventing a new one.
+  const defaultFloor = useMemo(
+    () => Array.from(new Set(screens.map((s) => s.floor).filter(Boolean)))[0] || 'Ground Floor',
+    [screens]
+  );
+
   const visible = screens.filter((s) => {
     const q = query.trim().toLowerCase();
     return !q || `${s.name} ${s.id} ${s.building} ${s.floor} ${s.ipAddress}`.toLowerCase().includes(q);
@@ -180,7 +186,7 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({
   };
 
   const adopt = async (p: PendingPairing) => {
-    const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: 'Ground Floor' };
+    const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: defaultFloor };
     if (!f.name.trim()) {
       pushToast('Give the screen a name first.', 'error');
       return;
@@ -238,13 +244,8 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({
           <h2 className="text-sm font-bold text-[#290044] flex items-center gap-2">
             <Tv className="w-4 h-4 text-amber-600" /> New TVs found on the network ({pending.length})
           </h2>
-          <datalist id="adopt-building-options">
-            {locationOptions.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
           {pending.map((p) => {
-            const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: 'Ground Floor' };
+            const f = adoptForm[p.code] || { name: '', building: locationOptions[0] || '', floor: defaultFloor };
             const set = (patch: Partial<typeof f>) => setAdoptForm((cur) => ({ ...cur, [p.code]: { ...f, ...patch } }));
             return (
               <div key={p.code} className="flex flex-col lg:flex-row lg:items-center gap-2 bg-white border border-amber-100 rounded-lg p-3">
@@ -260,13 +261,20 @@ export const ControlCenterPage: React.FC<ControlCenterPageProps> = ({
                   placeholder="Screen name, e.g. Library Entrance"
                   className="flex-1 px-3 py-2 text-xs bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
                 />
-                <input
+                <select
                   value={f.building}
                   onChange={(e) => set({ building: e.target.value })}
-                  list="adopt-building-options"
-                  placeholder="Building"
-                  className="lg:w-36 px-3 py-2 text-xs bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-                />
+                  className="lg:w-40 px-3 py-2 text-xs bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+                >
+                  {!f.building && <option value="">Choose a building…</option>}
+                  {Array.from(new Set([...locationOptions, f.building].filter(Boolean))).map(
+                    (b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    )
+                  )}
+                </select>
                 <input
                   value={f.floor}
                   onChange={(e) => set({ floor: e.target.value })}

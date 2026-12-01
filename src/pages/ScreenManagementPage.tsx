@@ -349,7 +349,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   // Real pairing: the TV already asked the server for this code. Claiming it calls
   // /screens/pair-verify, which creates the screen row server-side and links the TV to it.
   const adoptPendingTv = async (p: PendingPairing) => {
-    const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: 'Ground Floor' };
+    const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: floors.find((f) => f !== 'All') || 'Ground Floor' };
     if (!f.name.trim()) {
       toast('Give the screen a name first.', 'error');
       return;
@@ -688,33 +688,40 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Building</label>
-              <input
-                list="screen-building-options"
+              <select
                 value={formBuilding}
                 onChange={(e) => setFormBuilding(e.target.value)}
-                placeholder="Type a new building or choose an existing one"
-                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              />
-              <datalist id="screen-building-options">
-                {buildings.filter((b) => b !== 'All').map((b) => <option key={b} value={b} />)}
-              </datalist>
+                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
+              >
+                {!formBuilding && <option value="">Choose a building…</option>}
+                {Array.from(
+                  new Set([...buildings.filter((b) => b !== 'All'), formBuilding].filter(Boolean))
+                ).map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[10px] text-[#645573]">
+                New building? Add it once under “Manage campus locations” and it appears here.
+              </p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Floor</label>
-              <input
-                list="screen-floor-options"
+              <select
                 value={formFloor}
                 onChange={(e) => setFormFloor(e.target.value)}
-                placeholder="Type a new floor or choose an existing one"
-                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              />
-              <datalist id="screen-floor-options">
-                {(floors.includes(formFloor) ? floors : [...floors, formFloor])
-                  .filter((f) => f !== 'All' && f)
-                  .map((f) => (
-                    <option key={f} value={f} />
-                  ))}
-              </datalist>
+                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
+              >
+                <option value="">Choose a floor…</option>
+                {Array.from(new Set([...floors, formFloor].filter((f) => f && f !== 'All'))).map(
+                  (f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  )
+                )}
+              </select>
             </div>
           </div>
 
@@ -804,12 +811,6 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
         size="md"
       >
         <div className="space-y-3 py-1">
-          <datalist id="pair-building-options">
-            {buildingOptions.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
-
           {pairingError && (
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
               {pairingError}
@@ -835,7 +836,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
             </div>
           ) : (
             pendingPairings.map((p) => {
-              const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: 'Ground Floor' };
+              const f = adoptForm[p.code] || { name: '', building: buildingOptions[0] || '', floor: floors.find((f) => f !== 'All') || 'Ground Floor' };
               const set = (patch: Partial<typeof f>) =>
                 setAdoptForm((cur) => ({ ...cur, [p.code]: { ...f, ...patch } }));
               return (
@@ -851,13 +852,19 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
                       placeholder="Screen name (e.g. Hallway TV 2)"
                       className="flex-1 min-w-40 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
                     />
-                    <input
+                    <select
                       value={f.building}
                       onChange={(e) => set({ building: e.target.value })}
-                      list="pair-building-options"
-                      placeholder="Building"
-                      className="w-36 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-                    />
+                      className="w-40 px-3 py-2 text-xs bg-white border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
+                    >
+                      {Array.from(
+                        new Set([...buildingOptions, f.building].filter(Boolean))
+                      ).map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       value={f.floor}
                       onChange={(e) => set({ floor: e.target.value })}

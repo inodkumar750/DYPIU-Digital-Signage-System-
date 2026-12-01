@@ -258,35 +258,45 @@ export const ScreenGroupsPage: React.FC<ScreenGroupsPageProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#290044] mb-1">Building</label>
-              <input
-                list="group-building-options"
+              <label className="block text-xs font-semibold text-[#290044] mb-1">Building *</label>
+              <select
                 value={building}
-                onChange={(e) => setBuilding(e.target.value)}
-                placeholder="Type a new building or choose an existing one"
-                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              />
-              <datalist id="group-building-options">
-                {buildings.filter((b) => b !== 'All').map((b) => <option key={b} value={b} />)}
-              </datalist>
+                onChange={(e) => {
+                  setBuilding(e.target.value);
+                  setError('');
+                }}
+                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
+              >
+                {!building && <option value="">Choose a building…</option>}
+                {buildings
+                  .filter((b) => b !== 'All')
+                  .map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+              </select>
+              <p className="mt-1 text-[10px] text-[#645573]">
+                New building? Add it once under “Manage campus locations” and it appears here.
+              </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#290044] mb-1">Floor</label>
-              <input
-                list="group-floor-options"
+              <select
                 value={floor}
                 onChange={(e) => setFloor(e.target.value)}
-                placeholder="Type a new floor or choose an existing one"
-                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
-              />
-              <datalist id="group-floor-options">
+                className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
+              >
+                <option value="">Any floor</option>
                 {(floors.includes(floor) ? floors : [...floors, floor])
                   .filter(Boolean)
                   .map((f) => (
-                    <option key={f} value={f} />
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
                   ))}
-              </datalist>
+              </select>
             </div>
           </div>
 
