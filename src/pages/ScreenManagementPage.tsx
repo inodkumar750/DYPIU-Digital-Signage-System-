@@ -27,6 +27,7 @@ import { Modal } from '../components/ui/Modal';
 import { MediaThumbnail, formatDuration } from '../components/ui/MediaThumbnail';
 import { resolveActiveCampaignForScreen } from '../utils/campaignSchedule';
 import { adoptPairingApi, getPendingPairings, PendingPairing } from '../api/signageApi';
+import { BASE_FLOORS } from '../data/floors';
 
 interface ScreenManagementPageProps {
   screens: ScreenDevice[];
@@ -41,6 +42,12 @@ interface ScreenManagementPageProps {
   onAddBuilding?: (name: string) => void;
   /** Remove an unused location from the master list. */
   onRemoveBuilding?: (name: string) => void;
+  /** Master floor list (standard floors + saved floors + everything screens use). */
+  campusFloors?: string[];
+  /** Save a floor name in the master list so it stays in every dropdown. */
+  onAddFloor?: (name: string) => void;
+  /** Remove an added floor from the master list (standard floors cannot be removed). */
+  onRemoveFloor?: (name: string) => void;
   onAddScreen: (screen: ScreenDevice) => void;
   onUpdateScreen: (screen: ScreenDevice) => void;
   onToggleActiveScreen: (id: string) => void;
@@ -52,9 +59,6 @@ interface ScreenManagementPageProps {
   onRefreshScreens?: () => Promise<void> | void;
 }
 
-// Standard floors offered in the Register Screen dialog, on top of floors real screens already use.
-const BASE_FLOORS = ['Ground Floor', '1st Floor', '2nd Floor', '3rd Floor'];
-
 export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   screens,
   playlists,
@@ -65,6 +69,9 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   campusBuildings = [],
   onAddBuilding,
   onRemoveBuilding,
+  campusFloors = [],
+  onAddFloor,
+  onRemoveFloor,
   onAddScreen,
   onUpdateScreen,
   onToggleActiveScreen,
@@ -89,6 +96,8 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   const [locationsOpen, setLocationsOpen] = useState(false);
   const [newLocation, setNewLocation] = useState('');
   const [locationError, setLocationError] = useState('');
+  const [newFloor, setNewFloor] = useState('');
+  const [floorError, setFloorError] = useState('');
 
   const [detailScreen, setDetailScreen] = useState<ScreenDevice | null>(null);
   const [connectScreen, setConnectScreen] = useState<ScreenDevice | null>(null);
@@ -142,7 +151,13 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
       .filter((b) => b && b !== 'Unassigned building')
       .sort((a, b) => a.localeCompare(b)),
   ];
-  const floors = ['All', ...Array.from(new Set(screens.map((s) => s.floor)))];
+  // Master floor list (standard + saved + in use) first, then "All" for the filter.
+  const floors = [
+    'All',
+    ...Array.from(new Set([...campusFloors, ...screens.map((s) => s.floor)]))
+      .filter((f) => f)
+      .sort((a, b) => a.localeCompare(b)),
+  ];
 
   const filteredScreens = screens.filter((s) => {
     const q = search.trim().toLowerCase();
@@ -717,7 +732,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
               >
                 <option value="">Choose a floor…</option>
-                {Array.from(new Set([...BASE_FLOORS, ...floors, formFloor].filter((f) => f && f !== 'All'))).map(
+                {Array.from(new Set([...floors, formFloor].filter((f) => f && f !== 'All'))).map(
                   (f) => (
                     <option key={f} value={f}>
                       {f}
@@ -725,6 +740,9 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
                   )
                 )}
               </select>
+              <p className="mt-1 text-[10px] text-[#645573]">
+                Need another floor? Add it under “Manage campus locations” and it appears here.
+              </p>
             </div>
           </div>
 
@@ -900,7 +918,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
         isOpen={locationsOpen}
         onClose={() => setLocationsOpen(false)}
         title="Manage campus locations"
-        subtitle="Buildings added here appear in every location dropdown — on screen forms, filters, groups and the TV pairing flow."
+        subtitle="Buildings and floors added here appear in every location and floor dropdown — on screen forms, filters, groups and the TV pairing flow."
       >
         <div className="space-y-4">
           <form
@@ -987,6 +1005,100 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
             Tip: forms save their building here automatically, so you only ever type a new
             location once. A location in use by a screen cannot be removed.
           </p>
+
+          <div className="pt-4 border-t border-[#E8E2EE]">
+            <h3 className="text-sm font-bold text-[#290044] mb-3">Floors</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newFloor.trim();
+                if (!name) return;
+                const exists = floors
+                  .filter((f) => f !== 'All')
+                  .some((f) => f.trim().toLowerCase() === name.toLowerCase());
+                if (exists) {
+                  setFloorError('That floor is already in the list.');
+                  return;
+                }
+                onAddFloor?.(name);
+                setNewFloor('');
+                setFloorError('');
+              }}
+              className="flex items-end gap-3"
+            >
+              <label className="flex-1 space-y-1.5">
+                <span className="type-label block text-[#290044]">Add a floor</span>
+                <input
+                  type="text"
+                  value={newFloor}
+                  onChange={(e) => {
+                    setNewFloor(e.target.value);
+                    setFloorError('');
+                  }}
+                  placeholder="e.g. 4th Floor"
+                  className="w-full px-3 py-2.5 text-sm bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78] focus:bg-white"
+                />
+              </label>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#500071] text-white type-button hover:bg-[#8A2A78] transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Add
+              </button>
+            </form>
+            {floorError && <p className="type-support text-red-600 mt-2">{floorError}</p>}
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1 mt-3">
+              {floors.filter((f) => f !== 'All').length === 0 && (
+                <p className="type-support text-[#645573]">
+                  No floors yet. Add one above — it will appear in every floor dropdown.
+                </p>
+              )}
+              {floors
+                .filter((f) => f !== 'All')
+                .map((f) => {
+                  const usedBy = screens.filter(
+                    (s) => s.floor.trim().toLowerCase() === f.trim().toLowerCase()
+                  ).length;
+                  const isStandard = BASE_FLOORS.some(
+                    (b) => b.trim().toLowerCase() === f.trim().toLowerCase()
+                  );
+                  return (
+                    <div
+                      key={f}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#FAF8FC] border border-[#E8E2EE] rounded-lg"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#290044] truncate">{f}</p>
+                        <p className="type-support text-[#645573]">
+                          {usedBy === 0 ? 'Not in use' : `${usedBy} screen${usedBy === 1 ? '' : 's'} here`}
+                        </p>
+                      </div>
+                      {usedBy === 0 && onRemoveFloor && !isStandard ? (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFloor(f)}
+                          title="Remove this floor from the list"
+                          className="p-2 rounded-lg text-[#645573] hover:text-red-600 hover:bg-red-50 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ) : isStandard ? (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8A7D96]">
+                          Standard
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+            </div>
+
+            <p className="type-support text-[#645573] mt-3">
+              Tip: Ground, 1st, 2nd and 3rd Floor are always available. Extra floors you add here
+              stay in every floor dropdown. A floor in use by a screen cannot be removed.
+            </p>
+          </div>
         </div>
       </Modal>
 

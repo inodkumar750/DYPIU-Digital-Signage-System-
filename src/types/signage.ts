@@ -189,6 +189,12 @@ export interface UniversitySettings {
    * building dropdown forever, even after the last screen that used it is deleted.
    */
   campusLocations?: string[];
+  /**
+   * Master list of floor names (in addition to the standard Ground/1st/2nd/3rd).
+   * A floor saved here stays in every floor dropdown, managed under
+   * Screen Management → “Manage campus locations”.
+   */
+  campusFloors?: string[];
   /** Bottom bar on the TV player, edited from Notifications → "TV Bar Notification Setting". */
   tvBar?: {
     /** Custom ticker text. Empty/undefined = show the automatic playlist/slide text. */

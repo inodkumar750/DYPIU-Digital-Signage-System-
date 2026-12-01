@@ -24,6 +24,7 @@ import {
   EMPTY_SCREEN_GROUPS,
   EMPTY_USERS,
 } from './data/defaultState';
+import { BASE_FLOORS } from './data/floors';
 import { NAV_ITEMS, Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { ToastContainer, ToastMessage } from './components/ui/Toast';
@@ -165,6 +166,21 @@ export default function App() {
     groups.forEach((g) => addName(g.building));
     return [...names.values()].sort((a, b) => a.localeCompare(b));
   }, [settings.campusLocations, screens, groups]);
+
+  // Floors for every dropdown: the standard floors, the saved master floor list,
+  // and any floor a screen already uses, so names added once always show up.
+  const campusFloors = useMemo(() => {
+    const names = new Map<string, string>(); // lowercased key -> first spelling typed
+    const addName = (raw?: string) => {
+      const f = raw?.trim();
+      if (!f || f.toLowerCase() === 'all') return;
+      if (!names.has(f.toLowerCase())) names.set(f.toLowerCase(), f);
+    };
+    BASE_FLOORS.forEach(addName);
+    (settings.campusFloors || []).forEach(addName);
+    screens.forEach((s) => addName(s.floor));
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
+  }, [settings.campusFloors, screens]);
 
   // Signals to trigger creation modals when coming from Dashboard Quick Actions
   const [uploadMediaSignal, setUploadMediaSignal] = useState(0);
@@ -868,6 +884,28 @@ export default function App() {
     saveSettingsApi(updated).catch((err) => console.error('API Error:', err));
   };
 
+  // Floor master list: a floor saved once stays in every dropdown (see campusFloors).
+  const addCampusFloor = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const master = settings.campusFloors || [];
+    if (master.some((f) => f.trim().toLowerCase() === clean.toLowerCase())) return;
+    const updated: UniversitySettings = { ...settings, campusFloors: [...master, clean] };
+    setSettings(updated);
+    saveSettingsApi(updated).catch((err) => console.error('API Error:', err));
+  };
+
+  const removeCampusFloor = (name: string) => {
+    const master = settings.campusFloors || [];
+    if (!master.some((f) => f.trim().toLowerCase() === name.trim().toLowerCase())) return;
+    const updated: UniversitySettings = {
+      ...settings,
+      campusFloors: master.filter((f) => f.trim().toLowerCase() !== name.trim().toLowerCase()),
+    };
+    setSettings(updated);
+    saveSettingsApi(updated).catch((err) => console.error('API Error:', err));
+  };
+
   const currentNav = NAV_ITEMS.find((item) => item.id === activeRoute) || NAV_ITEMS[0];
   const offlineCount = screens.filter((s) => s.connectionStatus === 'Offline').length;
   const totalMediaCount = mediaAssets.length;
@@ -1025,6 +1063,9 @@ export default function App() {
               campusBuildings={campusBuildings}
               onAddBuilding={addCampusBuilding}
               onRemoveBuilding={removeCampusBuilding}
+              campusFloors={campusFloors}
+              onAddFloor={addCampusFloor}
+              onRemoveFloor={removeCampusFloor}
               onAddScreen={handleAddScreen}
               onUpdateScreen={handleUpdateScreen}
               onToggleActiveScreen={handleToggleActiveScreen}
