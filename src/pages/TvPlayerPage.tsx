@@ -114,7 +114,7 @@ const StageBlurCanvas: React.FC<{ url: string }> = ({ url }) => {
 // Notification tape — the same admin-pushed campus notices that scroll along the
 // bottom of DYPIU OS. Isolated so its polling never re-renders the video player.
 type TapeNotice = { id: string | number; text: string; level?: string };
-const NoticeTape: React.FC<{ fallback: string; bold?: boolean }> = ({ fallback, bold }) => {
+const NoticeTape: React.FC<{ fallback: string; always?: string; bold?: boolean }> = ({ fallback, always, bold }) => {
   const [notices, setNotices] = useState<TapeNotice[]>([]);
   const sigRef = useRef('');
 
@@ -144,8 +144,12 @@ const NoticeTape: React.FC<{ fallback: string; bold?: boolean }> = ({ fallback, 
   }, []);
 
   const hasNotices = notices.length > 0;
-  const unit = hasNotices ? (
-    notices.map((n) => (
+  // The admin's custom bar text (Notifications → TV Bar Notification Setting) is a permanent banner:
+  // it always scrolls, even while campus notices are live — notices come first, then the custom text.
+  const customText = (always || '').trim();
+  const unit = hasNotices || customText ? (
+    <>
+    {notices.map((n) => (
       <span
         key={n.id}
         style={{ display: 'inline-flex', alignItems: 'center', fontSize: '18px', fontWeight: bold ? 700 : 500, color: n.level === 'urgent' ? '#c02020' : '#111111' }}
@@ -163,12 +167,21 @@ const NoticeTape: React.FC<{ fallback: string; bold?: boolean }> = ({ fallback, 
         {n.text}
         <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#6b2d8f', margin: '0 40px' }} />
       </span>
-    ))
+    ))}
+    {customText && (
+      <span style={{ fontSize: '14px', fontWeight: bold ? 700 : 500, color: '#111111', paddingRight: hasNotices ? '0' : '64px' }}>
+        {customText} •
+        {hasNotices && <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#6b2d8f', margin: '0 40px' }} />}
+      </span>
+    )}
+    </>
   ) : (
     <span style={{ fontSize: '14px', fontWeight: bold ? 700 : 500, paddingRight: '64px' }}>{fallback}</span>
   );
   // Roughly 110px/s like the OS tape, never faster than 14s per loop.
-  const duration = hasNotices ? Math.max(14, Math.round(notices.reduce((s, n) => s + n.text.length * 14 + 120, 0) / 110)) : 30;
+  const duration = hasNotices || customText
+    ? Math.max(14, Math.round((notices.reduce((s, n) => s + n.text.length * 14 + 120, 0) + (customText ? customText.length * 14 + 120 : 0)) / 110))
+    : 30;
 
   return (
     <div style={{ flex: '1 1 0%', minWidth: 0, display: 'flex', alignItems: 'center', margin: '0 24px', height: '100%' }}>
@@ -464,6 +477,32 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       }
     };
 
+    const fetchFeed = async () => {
+      if (!selectedScreenId) return;
+      const requestedAt = Date.now();
+      const res = await fetch(
+        `${API_BASE}/device/${encodeURIComponent(selectedScreenId)}/feed?v=${encodeURIComponent(feedVersion)}`,
+        { headers: { 'X-Device-Key': getDeviceKey() } }
+      );
+      const json = await res.json();
+      const receivedAt = Date.now();
+      if (Number.isFinite(json.serverNowMs)) {
+        const measuredOffset = Number(json.serverNowMs) - (requestedAt + receivedAt) / 2;
+        serverClockRef.current = {
+          // Smooth minor LAN request jitter without allowing one slow
+          // request to visibly move a synchronized group.
+          offsetMs: serverClockRef.current.initialized
+            ? serverClockRef.current.offsetMs * 0.8 + measuredOffset * 0.2
+            : measuredOffset,
+          initialized: true,
+        };
+      }
+      if (!cancelled && json.success && !json.unchanged && json.data) {
+        feedVersion = json.version;
+        applyData(json.data);
+      }
+    };
+
     const fetchLatestData = async () => {
       try {
         const token = getAuthToken();
@@ -475,32 +514,19 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
             )
           );
           const ok = (r: PromiseSettledResult<any>) => (r.status === 'fulfilled' && r.value?.success ? r.value.data : undefined);
+          const adminWorks = [sR, pR, mR, cR, gR, stR].some((r) => r.status === 'fulfilled' && r.value?.success);
           if (!cancelled) {
-            applyData({ screens: ok(sR), playlists: ok(pR), media: ok(mR), campaigns: ok(cR), groups: ok(gR), settings: ok(stR) });
+            if (adminWorks) {
+              applyData({ screens: ok(sR), playlists: ok(pR), media: ok(mR), campaigns: ok(cR), groups: ok(gR), settings: ok(stR) });
+            } else {
+              // The stored login no longer works (expired or deleted account): fall back to the
+              // device feed so this TV keeps its real screen content instead of the demo data.
+              feedVersion = '';
+              await fetchFeed();
+            }
           }
-        } else if (selectedScreenId) {
-          const requestedAt = Date.now();
-          const res = await fetch(
-            `${API_BASE}/device/${encodeURIComponent(selectedScreenId)}/feed?v=${encodeURIComponent(feedVersion)}`,
-            { headers: { 'X-Device-Key': getDeviceKey() } }
-          );
-          const json = await res.json();
-          const receivedAt = Date.now();
-          if (Number.isFinite(json.serverNowMs)) {
-            const measuredOffset = Number(json.serverNowMs) - (requestedAt + receivedAt) / 2;
-            serverClockRef.current = {
-              // Smooth minor LAN request jitter without allowing one slow
-              // request to visibly move a synchronized group.
-              offsetMs: serverClockRef.current.initialized
-                ? serverClockRef.current.offsetMs * 0.8 + measuredOffset * 0.2
-                : measuredOffset,
-              initialized: true,
-            };
-          }
-          if (!cancelled && json.success && !json.unchanged && json.data) {
-            feedVersion = json.version;
-            applyData(json.data);
-          }
+        } else {
+          await fetchFeed();
         }
       } catch {
         // Server unreachable: keep playing the last known playlist (offline resilience).
@@ -1546,17 +1572,17 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
       {/* Campus Signage Bottom Ticker Bar (Optional — controlled from TV Bar toggle or Settings) */}
       {liveShowTicker && (
       <footer
-        className="h-16 bg-white text-black flex items-center justify-between px-6 border-t border-black/10 shrink-0 z-30"
+        className="h-11 bg-white text-black flex items-center justify-between px-4 border-t border-black/10 shrink-0 z-30"
         style={{
-          height: '64px',
-          minHeight: '64px',
+          height: '44px',
+          minHeight: '44px',
           backgroundColor: '#FFFFFF',
           color: '#111111',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingLeft: '24px',
-          paddingRight: '24px',
+          paddingLeft: '16px',
+          paddingRight: '16px',
           borderTop: '1px solid rgba(0, 0, 0, 0.12)',
           flexShrink: 0,
           zIndex: 30,
@@ -1582,11 +1608,11 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
             }}
           >
             <img
-              src={tvBarCfg.logoDataUrl || '/dypiu-logo-full.png'}
+              src={tvBarCfg.logoDataUrl || '/dypiu-logo-full.png?v=2'}
               alt="D.Y. Patil International University logo"
               draggable={false}
               style={{
-                height: '52px',
+                height: '34px',
                 width: 'auto',
                 objectFit: 'contain',
                 display: 'block',
@@ -1597,7 +1623,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
           <div className="hidden sm:block">
             <p
               className="font-bold text-sm tracking-tight font-display leading-tight"
-              style={{ margin: 0, fontWeight: 700, fontSize: '14px', color: '#111111' }}
+              style={{ margin: 0, fontWeight: 700, fontSize: '13px', color: '#111111' }}
             >
               D.Y. Patil International University
             </p>
@@ -1611,7 +1637,7 @@ export const TvPlayerPage: React.FC<TvPlayerPageProps> = ({
         </div>
 
         {/* Center: Live Scrolling Notice Ticker showing Active Playlist & Slide */}
-        <NoticeTape fallback={tickerMessage} bold={tvBarCfg.bold} />
+        <NoticeTape fallback={tickerMessage} always={tvBarCustom} bold={tvBarCfg.bold} />
 
         {/* Right: Isolated Real-time Clock (hidden when "Show time" is off in TV Bar Notification Setting) */}
         {tvBarCfg.showTime !== false && <LiveClock />}

@@ -133,8 +133,8 @@
       word-break: break-word;
     }
     #footerBar {
-      height: 60px;
-      min-height: 60px;
+      height: 42px;
+      min-height: 42px;
       background: #FFFFFF;
       color: #111111;
       border-top: 1px solid rgba(0, 0, 0, 0.12);
@@ -144,19 +144,19 @@
       align-items: center;
       -webkit-justify-content: space-between;
       justify-content: space-between;
-      padding: 0 20px;
+      padding: 0 16px;
       -webkit-flex-shrink: 0;
       flex-shrink: 0;
     }
     .brand { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
-    .badge { margin-right: 12px; }
-    .badge img { height: 46px; width: auto; object-fit: contain; display: block; }
-    .uniTitle { font-size: 13px; font-weight: bold; color: #111111; }
-    .scrSub { font-size: 11px; color: #555555; opacity: 1; }
+    .badge { margin-right: 10px; }
+    .badge img { height: 32px; width: auto; object-fit: contain; display: block; }
+    .uniTitle { font-size: 12px; font-weight: bold; color: #111111; line-height: 1.2; }
+    .scrSub { font-size: 10px; color: #555555; opacity: 1; line-height: 1.2; }
     #tickerText {
       -webkit-flex: 1 1 0%;
       flex: 1 1 0%;
-      margin: 0 18px;
+      margin: 0 16px;
       font-size: 12px;
       color: #111111;
       white-space: nowrap;
@@ -180,8 +180,8 @@
       to { -webkit-transform: translateX(-50%); transform: translateX(-50%); }
     }
     #clockBox { text-align: right; flex-shrink: 0; }
-    #clockTime { font-size: 15px; font-weight: bold; font-family: monospace; color: #111111; }
-    #clockDate { font-size: 11px; color: #555555; opacity: 1; }
+    #clockTime { font-size: 13px; font-weight: bold; font-family: monospace; color: #111111; line-height: 1.2; }
+    #clockDate { font-size: 10px; color: #555555; opacity: 1; line-height: 1.2; }
     #msgBar {
       position: absolute; left: 0; right: 0; top: 0; z-index: 40; display: none;
       padding: 22px 36px; text-align: center; font-size: 34px; font-weight: bold; line-height: 1.3;
@@ -221,7 +221,7 @@
     </div>
     <div id="footerBar">
       <div class="brand">
-        <div class="badge"><img id="barLogo" src="/dypiu-logo-full.png" alt="D.Y. Patil International University logo" /></div>
+        <div class="badge"><img id="barLogo" src="/dypiu-logo-full.png?v=2" alt="D.Y. Patil International University logo" /></div>
         <div>
           <div class="uniTitle">D.Y. Patil International University</div>
           <div id="scrSub" class="scrSub">Campus Display</div>
@@ -438,7 +438,7 @@
       }
 
       function applyBarConfig() {
-        barLogoEl.src = (tvBar && tvBar.logoDataUrl) ? tvBar.logoDataUrl : '/dypiu-logo-full.png';
+        barLogoEl.src = (tvBar && tvBar.logoDataUrl) ? tvBar.logoDataUrl : '/dypiu-logo-full.png?v=2';
         clockBoxEl.style.display = (tvBar && tvBar.showTime === false) ? 'none' : '';
       }
 
