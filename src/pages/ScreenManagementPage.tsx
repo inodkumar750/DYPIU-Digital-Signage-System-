@@ -52,6 +52,9 @@ interface ScreenManagementPageProps {
   onRefreshScreens?: () => Promise<void> | void;
 }
 
+// Standard floors offered in the Register Screen dialog, on top of floors real screens already use.
+const BASE_FLOORS = ['Ground Floor', '1st Floor', '2nd Floor', '3rd Floor'];
+
 export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
   screens,
   playlists,
@@ -714,7 +717,7 @@ export const ScreenManagementPage: React.FC<ScreenManagementPageProps> = ({
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg bg-white focus:outline-none focus:border-[#8A2A78]"
               >
                 <option value="">Choose a floor…</option>
-                {Array.from(new Set([...floors, formFloor].filter((f) => f && f !== 'All'))).map(
+                {Array.from(new Set([...BASE_FLOORS, ...floors, formFloor].filter((f) => f && f !== 'All'))).map(
                   (f) => (
                     <option key={f} value={f}>
                       {f}
