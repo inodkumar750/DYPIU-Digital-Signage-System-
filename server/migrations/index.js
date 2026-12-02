@@ -139,6 +139,16 @@ const MIGRATIONS = [
       );
     },
   },
+  {
+    id: '009_drop_dummy_avatar_urls',
+    async up(conn) {
+      // Seed data shipped with fake third-party avatar URLs (pravatar.cc). Those were never
+      // real profile photos, so clear any avatar that is not an upload we serve ourselves.
+      await conn.query(
+        "UPDATE users SET avatar_url = NULL WHERE avatar_url IS NOT NULL AND avatar_url NOT LIKE '/uploads/%'"
+      );
+    },
+  },
 ];
 
 export async function runMigrations() {

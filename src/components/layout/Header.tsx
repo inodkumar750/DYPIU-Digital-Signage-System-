@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { userInitials } from '../../utils/userInitials';
 import {
   Bell,
   Check,
@@ -59,6 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const searchRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -76,6 +78,11 @@ export const Header: React.FC<HeaderProps> = ({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  // A new photo (or a cleared one) gets a fresh chance to load before falling back to initials.
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [currentUser?.avatarUrl]);
 
   const q = searchQuery.trim().toLowerCase();
   const matchedScreens = q
@@ -367,11 +374,7 @@ export const Header: React.FC<HeaderProps> = ({
               />
             ) : (
               <div className="w-8 h-8 rounded-md bg-[#500071] text-[#EEE3B0] font-bold text-xs flex items-center justify-center border border-[#E6E0EC]">
-                {(currentUser?.name || 'User')
-                  .split(' ')
-                  .map((p) => p[0])
-                  .slice(0, 2)
-                  .join('')}
+                {userInitials(currentUser?.name, currentUser?.email)}
               </div>
             )}
             <div className="hidden sm:block text-left leading-tight">

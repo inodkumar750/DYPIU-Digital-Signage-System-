@@ -401,6 +401,29 @@ export async function deleteUserApi(id: string): Promise<void> {
   await request(`/users/${encodeURIComponent(id)}`, { method: 'DELETE', ...NOTIFY });
 }
 
+export async function uploadUserAvatarApi(
+  id: string,
+  file: File
+): Promise<{ success: boolean; data?: UserAccount; error?: string }> {
+  try {
+    const form = new FormData();
+    form.append('avatar', file);
+    return await request(`/users/${encodeURIComponent(id)}/avatar`, { method: 'POST', form });
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Could not upload the profile photo.' };
+  }
+}
+
+export async function removeUserAvatarApi(
+  id: string
+): Promise<{ success: boolean; data?: UserAccount; error?: string }> {
+  try {
+    return await request(`/users/${encodeURIComponent(id)}/avatar`, { method: 'DELETE' });
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Could not remove the profile photo.' };
+  }
+}
+
 export async function loginApi(
   email: string,
   password: string

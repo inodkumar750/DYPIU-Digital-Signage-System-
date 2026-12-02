@@ -675,12 +675,14 @@ export default function App() {
     setUsers((prev) =>
       exists ? prev.map((u) => (u.id === usr.id ? cleanUser : u)) : [cleanUser, ...prev]
     );
-    // Sync from MySQL so timestamps & defaults match database
-    getUsers()
-      .then((fresh) => {
-        if (Array.isArray(fresh) && fresh.length > 0) setUsers(fresh);
-      })
-      .catch(() => {});
+    // Sync from MySQL so timestamps & defaults match database (awaited so a photo
+    // uploaded right after the save is not overwritten by this older snapshot).
+    try {
+      const fresh = await getUsers();
+      if (Array.isArray(fresh) && fresh.length > 0) setUsers(fresh);
+    } catch {
+      /* keep the optimistic update above */
+    }
 
     if (authUser && authUser.id === usr.id) {
       const updatedMe = { ...authUser, ...cleanUser };
@@ -692,6 +694,18 @@ export default function App() {
 
     pushToast(`Saved user "${usr.name}" (${usr.role}) to MySQL database.`, 'success');
     return { success: true };
+  };
+
+  // A profile photo was uploaded/removed on the server; sync the row + our own header avatar.
+  const handleAvatarSaved = (fresh: UserAccount) => {
+    setUsers((prev) => prev.map((u) => (u.id === fresh.id ? { ...u, avatarUrl: fresh.avatarUrl } : u)));
+    if (authUser && authUser.id === fresh.id) {
+      const updatedMe = { ...authUser, avatarUrl: fresh.avatarUrl };
+      setAuthUser(updatedMe);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('campuscast_auth_user', JSON.stringify(updatedMe));
+      }
+    }
   };
 
   const handleToggleUserStatus = (id: string) => {
@@ -1148,6 +1162,7 @@ export default function App() {
               onSaveUser={handleSaveUser}
               onToggleUserStatus={handleToggleUserStatus}
               onDeleteUser={handleDeleteUser}
+              onAvatarSaved={handleAvatarSaved}
             />
           )}
 

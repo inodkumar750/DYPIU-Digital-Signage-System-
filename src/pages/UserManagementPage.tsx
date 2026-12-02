@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Camera,
   CheckSquare,
   Edit3,
   Eye,
@@ -16,6 +17,8 @@ import { PageRoute, UserAccount, UserRole, UserStatus } from '../types/signage';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { Modal } from '../components/ui/Modal';
 import { ALL_ADMIN_MENUS, DEFAULT_MENUS_BY_ROLE, getEffectiveMenus } from '../utils/rbac';
+import { uploadUserAvatarApi, removeUserAvatarApi } from '../api/signageApi';
+import { userInitials } from '../utils/userInitials';
 
 const ROLES: UserRole[] = [
   'Super Administrator',
@@ -30,6 +33,8 @@ interface UserManagementPageProps {
   onSaveUser: (user: UserAccount) => Promise<{ success: boolean; error?: string }> | void;
   onToggleUserStatus: (id: string) => void;
   onDeleteUser?: (id: string) => void;
+  /** Called after a profile photo was uploaded/removed, with the fresh user from the server. */
+  onAvatarSaved?: (user: UserAccount) => void;
 }
 
 export const UserManagementPage: React.FC<UserManagementPageProps> = ({
@@ -38,6 +43,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   onSaveUser,
   onToggleUserStatus,
   onDeleteUser,
+  onAvatarSaved,
 }) => {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'All' | UserRole>('All');
@@ -57,6 +63,37 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // Profile photo: a locally picked file that is uploaded once the account row exists.
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string>(''); // object URL for the picked file
+  const [removePhoto, setRemovePhoto] = useState(false);
+
+  const resetAvatarState = (existing?: UserAccount) => {
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setAvatarFile(null);
+    setAvatarPreview('');
+    setRemovePhoto(false);
+    void existing;
+  };
+
+  const onPickAvatar = (file: File | null) => {
+    if (!file) {
+      setAvatarFile(null);
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+      setAvatarPreview('');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setError('Profile photo must be an image (JPG, PNG, GIF or WebP).');
+      return;
+    }
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setRemovePhoto(false);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+    setError('');
+  };
+
   const openAdd = () => {
     setEditingUser(null);
     setName('');
@@ -68,6 +105,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     setStatus('Active');
     setAllowedMenus([...DEFAULT_MENUS_BY_ROLE['Content Manager']]);
     setError('');
+    resetAvatarState();
     setModalOpen(true);
   };
 
@@ -82,6 +120,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     setStatus(usr.status);
     setAllowedMenus(getEffectiveMenus(usr.role, usr.allowedMenus));
     setError('');
+    resetAvatarState(usr);
     setModalOpen(true);
   };
 
@@ -134,11 +173,33 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     setSaving(true);
     setError('');
     const result = await onSaveUser(saved);
-    setSaving(false);
     if (result && result.success === false) {
+      setSaving(false);
       setError(result.error || 'Could not save user account.');
       return;
     }
+
+    // Profile photo is stored on its own route, so it runs once the user row exists.
+    if (editingUser && removePhoto && editingUser.avatarUrl) {
+      const removed = await removeUserAvatarApi(saved.id);
+      if (!removed.success) {
+        setSaving(false);
+        setError(removed.error || 'Could not remove the profile photo.');
+        return;
+      }
+      if (removed.data && onAvatarSaved) onAvatarSaved(removed.data);
+    }
+    if (avatarFile) {
+      const uploaded = await uploadUserAvatarApi(saved.id, avatarFile);
+      if (!uploaded.success || !uploaded.data) {
+        setSaving(false);
+        setError(uploaded.error || 'Could not upload the profile photo.');
+        return;
+      }
+      if (onAvatarSaved) onAvatarSaved(uploaded.data);
+    }
+
+    setSaving(false);
     setModalOpen(false);
   };
 
@@ -228,13 +289,18 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                   <tr key={usr.id} className="hover:bg-[#FAF8FC] transition-colors">
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-[#500071] text-[#EEE3B0] font-bold text-xs flex items-center justify-center shrink-0">
-                          {usr.name
-                            .split(' ')
-                            .map((n) => n[0])
-                            .slice(0, 2)
-                            .join('')}
-                        </div>
+                        {usr.avatarUrl ? (
+                          <img
+                            src={usr.avatarUrl}
+                            alt={usr.name}
+                            referrerPolicy="no-referrer"
+                            className="w-8 h-8 rounded-lg object-cover border border-[#E8E2EE] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-[#500071] text-[#EEE3B0] font-bold text-xs flex items-center justify-center shrink-0">
+                            {userInitials(usr.name, usr.email)}
+                          </div>
+                        )}
                         <div>
                           <div className="flex items-center gap-1.5">
                             <p className="font-semibold text-[#290044]">{usr.name}</p>
@@ -376,6 +442,59 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                 placeholder="name@dypiu.ac.in"
                 className="w-full px-3 py-2 text-xs border border-[#E8E2EE] rounded-lg focus:outline-none focus:border-[#8A2A78]"
               />
+            </div>
+          </div>
+
+          {/* Profile photo: uploaded to the server on save; without one the initials are shown */}
+          <div className="rounded-xl border border-[#E8E2EE] bg-[#FAF8FC] p-3.5 flex items-center gap-4">
+            {avatarPreview ? (
+              <img
+                src={avatarPreview}
+                alt="Profile photo preview"
+                className="w-14 h-14 rounded-lg object-cover border border-[#E8E2EE] shrink-0"
+              />
+            ) : editingUser?.avatarUrl && !removePhoto ? (
+              <img
+                src={editingUser.avatarUrl}
+                alt={editingUser.name}
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 rounded-lg object-cover border border-[#E8E2EE] shrink-0"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-lg bg-[#500071] text-[#EEE3B0] font-bold text-lg flex items-center justify-center shrink-0">
+                {userInitials(name, email)}
+              </div>
+            )}
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-bold text-[#290044]">Profile Photo</p>
+              <p className="text-[11px] text-[#645573]">
+                Shown on this user&apos;s profile card. Without a photo the console shows their
+                initials (or the first letter of their e-mail).
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#500071] text-white text-[11px] font-semibold hover:bg-[#8A2A78] transition-colors cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  {avatarPreview || editingUser?.avatarUrl ? 'Change photo' : 'Upload photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    className="hidden"
+                    onChange={(e) => onPickAvatar(e.target.files?.[0] || null)}
+                  />
+                </label>
+                {(avatarFile || (editingUser?.avatarUrl && !removePhoto)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPickAvatar(null);
+                      setRemovePhoto(true);
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                  >
+                    Remove photo
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

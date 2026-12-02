@@ -206,7 +206,7 @@ CREATE TABLE IF NOT EXISTS `university_settings` (
 
 -- Seed Users
 INSERT INTO `users` (`id`, `name`, `email`, `password_hash`, `department`, `role`, `status`, `last_login`, `avatar_url`) VALUES
-('usr-001', 'Vinod Kumar Jain', 'vinod.jain@dypiu.ac.in', 'RESET_ON_FIRST_START', 'University IT & Infrastructure', 'Super Administrator', 'Active', 'Today, 09:14', '/src/assets/images/admin_avatar_1795455462108.jpg'),
+('usr-001', 'Vinod Kumar Jain', 'vinod.jain@dypiu.ac.in', 'RESET_ON_FIRST_START', 'University IT & Infrastructure', 'Super Administrator', 'Active', 'Today, 09:14', NULL),
 ('usr-002', 'Prof. Sunita Rao', 'sunita.rao@dypiu.ac.in', 'RESET_ON_FIRST_START', 'Media & Corporate Communications', 'Content Manager', 'Active', 'Today, 08:45', NULL),
 ('usr-003', 'Rajesh Sharma', 'rajesh.sharma@dypiu.ac.in', 'RESET_ON_FIRST_START', 'Network & Campus Infrastructure', 'IT Administrator', 'Active', 'Yesterday, 17:30', NULL),
 ('usr-004', 'Pooja Iyer', 'pooja.iyer@dypiu.ac.in', 'RESET_ON_FIRST_START', 'Student Affairs & Cultural Events', 'Content Manager', 'Active', 'Nov 20, 14:15', NULL),

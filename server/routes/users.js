@@ -1,14 +1,63 @@
 import { Router } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
 import { pool, withTx } from '../db.js';
+import { config } from '../config.js';
 import { hashPassword, MIN_PASSWORD_LENGTH, parseAllowedMenus, ROLES } from '../utils/auth.js';
 import { requireMenu, invalidateUserCache } from '../middleware/auth.js';
 import { asyncHandler, badRequest, conflict, forbidden, newId, notFound, oneOf, str } from '../utils/http.js';
 import { serializeUser } from '../services/serializers.js';
+import { uploadDir } from './media.js';
 
 const router = Router();
 const canManage = requireMenu('users');
 
 const USER_COLS = 'id, name, email, department, role, allowed_menus, status, last_login, avatar_url';
+
+/* ── Profile photos ──────────────────────────────────────────────────────
+   Stored under server/uploads/avatars with a random server-side name and
+   served through the existing /uploads static route. avatar_url in the DB
+   points at that path; NULL means "show the initials fallback". */
+const avatarDir = path.join(uploadDir, 'avatars');
+fs.mkdirSync(avatarDir, { recursive: true });
+
+const AVATAR_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
+
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, avatarDir),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `av_${crypto.randomBytes(12).toString('hex')}${ext}`);
+    },
+  }),
+  // Same convention as media uploads: a configured cap > 0 MB applies, 0 means no size limit.
+  limits: { fileSize: config.maxImageMb > 0 ? config.maxImageMb * 1024 * 1024 : undefined, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (AVATAR_EXT.has(ext) && file.mimetype.startsWith('image/')) return cb(null, true);
+    cb(badRequest('Profile photo must be a JPG, PNG, GIF or WebP image.'));
+  },
+});
+
+function removeFile(p) {
+  fs.promises.unlink(p).catch(() => {});
+}
+
+/** Deletes a stored avatar file (only ever inside the avatars directory). */
+function removeAvatarFile(avatarUrl) {
+  if (!avatarUrl || !avatarUrl.startsWith('/uploads/avatars/')) return;
+  const target = path.join(avatarDir, path.basename(avatarUrl));
+  if (path.dirname(target) === avatarDir) removeFile(target);
+}
+
+/** A user may always change their own profile photo; others need the Users menu. */
+const canEditUser = (req, res, next) => {
+  if (req.user && String(req.params.id) === String(req.user.id)) return next();
+  return canManage(req, res, next);
+};
 
 /** Number of Active Super Administrators other than `exceptId`. */
 async function otherActiveSuperAdmins(conn, exceptId) {
@@ -97,6 +146,46 @@ router.post(
     invalidateUserCache(result);
     const [rows] = await pool.query(`SELECT ${USER_COLS} FROM users WHERE id=?`, [result]);
     res.json({ success: true, id: result, data: serializeUser(rows[0]), message: 'User account saved successfully' });
+  })
+);
+
+router.post(
+  '/:id/avatar',
+  canEditUser,
+  avatarUpload.single('avatar'),
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const file = req.file;
+    if (!file) throw badRequest('Choose an image file to upload.');
+    try {
+      const [rows] = await pool.query('SELECT avatar_url FROM users WHERE id=?', [id]);
+      if (rows.length === 0) throw notFound('User not found');
+      const oldUrl = rows[0].avatar_url || '';
+      const url = `/uploads/avatars/${file.filename}`;
+      await pool.query('UPDATE users SET avatar_url=? WHERE id=?', [url, id]);
+      removeAvatarFile(oldUrl);
+      invalidateUserCache(id);
+      const [fresh] = await pool.query(`SELECT ${USER_COLS} FROM users WHERE id=?`, [id]);
+      res.json({ success: true, data: serializeUser(fresh[0]), message: 'Profile photo updated' });
+    } catch (err) {
+      removeFile(file.path);
+      throw err;
+    }
+  })
+);
+
+router.delete(
+  '/:id/avatar',
+  canEditUser,
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT avatar_url FROM users WHERE id=?', [id]);
+    if (rows.length === 0) throw notFound('User not found');
+    await pool.query('UPDATE users SET avatar_url=NULL WHERE id=?', [id]);
+    removeAvatarFile(rows[0].avatar_url || '');
+    invalidateUserCache(id);
+    const [fresh] = await pool.query(`SELECT ${USER_COLS} FROM users WHERE id=?`, [id]);
+    res.json({ success: true, data: serializeUser(fresh[0]), message: 'Profile photo removed' });
   })
 );
 
